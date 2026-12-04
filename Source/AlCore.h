@@ -1370,7 +1370,7 @@ inline const char* statusText (int st)
         case stNone:          return "ainda não medido";
         case stOk:            return "ajustado";
         case stOkManual:      return "medido (atraso manual mantido)";
-        case stNotProcessed:  return "não medido: o Logic não estava processando este canal";
+        case stNotProcessed:  return "não medido: o Logic não estava processando este canal (monitoração desligada, ou aux sem nada chegando)";
         case stNotDetected:   return "não medido: o teste não chegou na Referência (mudo, fader em -∞ ou saída diferente?)";
         case stTooLong:       return "atraso necessário passa do máximo";
         case stRetNoPair:     return "falta o par: use \"Retorno: início\" e \"Retorno: fim\" no mesmo aux";

@@ -56,6 +56,8 @@ Aux de efeito ou bus paralelo
 
 **Na medição:** a saída da Referência fica muda, o som ao vivo dos canais é cortado e cada canal solta, um de cada vez, um ruído de teste curto (0,17 s). A Referência descobre, por correlação, exatamente quando o teste de cada canal chegou. Com isso calcula o caminho de cada um, acha o mais lento e manda o atraso certo para cada canal. Depois o som volta sozinho.
 
+O Logic deixa de processar um aux quando não está chegando nada nele. Por isso, durante a medição, os plugins soltam um chiado inaudível (−96 dBFS) em vez de silêncio total: assim buses, retornos e a própria Referência continuam rodando, mesmo que as entradas estejam em silêncio.
+
 ## Instalação
 
 1. Baixe o arquivo **`Compensacao-Automatica-x.y.z.pkg`** na [página de Releases](https://github.com/tiadbelemitapevi/compensacao-automatica/releases/latest).
@@ -70,7 +72,10 @@ Aux de efeito ou bus paralelo
 
 ### Passo 1 — Desligue a compensação do próprio Logic
 
-Em **Logic Pro › Ajustes › Áudio › Geral**, deixe **Compensação de latência do plug-in** em **Desativada**. Se ela ficar ligada, o Logic também atrasa os canais e a conta dobra.
+Em **Logic Pro › Ajustes › Áudio › Geral**, na parte **Latência de plug-ins**:
+
+- **Compensação:** **Desativada**. Se ficar ligada, o Logic também atrasa os canais e a conta dobra.
+- **Modo de monitoramento de baixa latência:** **desligado**. Ligado, o Logic desliga os plugins com latência nos canais monitorados, e os atrasos medidos deixam de valer.
 
 ### Passo 2 — A Referência, no aux onde tudo se soma
 
@@ -84,7 +89,7 @@ Use **uma** Referência por projeto. Canais que não passam por ela (por exemplo
 1. Em cada canal, coloque o plugin no **1º insert**. Se ali havia um **Sample Delay** de alinhamento, troque pelo plugin.
 2. A função **Canal** já é a padrão.
 
-Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes**, e não no BAIXO-IN.
+Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes**, e não no BAIXO-IN. Para esses auxes rodarem na medição, precisa estar chegando algum sinal do BAIXO-IN (o DI do baixo ligado já basta, mesmo sem tocar).
 
 ### Passo 4 — Retornos de efeito e buses paralelos
 
@@ -156,6 +161,12 @@ Sempre que trocar ou acrescentar um plugin com latência, mudar um ajuste que me
 **Um canal ficou "não medido". E agora?**
 O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **fader em −∞** ou saída que não vai para a Referência. Abra o fader, tire o mute e meça de novo. O atraso desse canal fica como estava.
 
+**Um canal ficou "não processado". E agora?**
+O Logic não estava processando aquele canal. Numa entrada, ligue a monitoração (**I**). Num aux que funciona como canal (como os de baixo), precisa estar chegando algum sinal nele.
+
+**Um canal com gerador não mede.**
+Plugins que **trocam** o som do canal por outro (um Test Oscillator, um Trigger em 100% amostra) não deixam o ruído de teste passar. Ajuste esse canal à mão, ou meça com o plugin em bypass.
+
 **"Chega por dois caminhos". O que é?**
 O teste desse canal chegou na Referência duas vezes, com tempos diferentes. Normalmente é um envio para um aux paralelo que está sem o par **Retorno: início/fim**.
 
@@ -176,7 +187,24 @@ Feche o Logic e apague `/Library/Audio/Plug-Ins/Components/Compensacao Automatic
 
 ## Testado
 
-- **Simulação do Logic:** uma cópia simplificada do template (entradas, auxes de baixo, buses de caixa e bateria, grupos, compressão paralela, doubler, reverbs com pre-delay, canal com fader em −∞ e canal mudo), em três situações: ao vivo, ao vivo com o transporte parado e reprodução em rajadas. Os atrasos calculados batem com o alinhamento manual feito antes no template: por exemplo CAIXA-TOP 1126, CAIXA-ARO 2175, TOM 2368, EF-BAT 193, EF-B-PLATE 64 e os paralelos em 0.
+### No Logic Pro (dezembro de 2026, Mac com Apple Silicon, buffer de 1024, ao vivo)
+
+Projeto de teste com três canais de entrada, um bus no meio do caminho, um retorno de reverb e a Referência num aux que soma tudo. As latências foram simuladas com o **Sample Delay** do próprio Logic, para saber o valor certo de antemão. Todas as entradas estavam em silêncio digital, então o Logic só voltou a processar os auxes por causa do chiado de −96 dBFS da medição.
+
+| Caminho | Medido | Atraso aplicado |
+|---|---|---|
+| Canal com 1300 amostras | 1300 | 0 (o mais lento) |
+| Canal com 500 + bus com 200 | 700 | 600 |
+| Canal sem atraso | 0 | 1300 |
+| Retorno com ChromaVerb (8 ms de pre-delay) | seco 200 a mais que o molhado | 200 |
+
+Todos exatos na amostra, com sincronia "exata, ao vivo". O pre-delay do reverb ficou intacto, como deve. O **Desfazer** voltou os atrasos anteriores, e os atrasos ficaram salvos no projeto (fechando e abrindo o Logic).
+
+![Resultado no Logic](docs/logic-resultado.jpg)
+
+### Simulação e plugin completo
+
+- **Simulação do Logic:** uma cópia simplificada do template (entradas, auxes de baixo, buses de caixa e bateria, grupos, compressão paralela, doubler, reverbs com pre-delay, canal com fader em −∞ e canal mudo), em várias situações: ao vivo, ao vivo com o transporte parado, reprodução em rajadas, madrugada (tudo em silêncio, com o Logic parando os auxes) e silêncio digital absoluto. Os atrasos calculados batem com o alinhamento manual feito antes no template: por exemplo CAIXA-TOP 1126, CAIXA-ARO 2175, TOM 2368, EF-BAT 193, EF-B-PLATE 64 e os paralelos em 0.
 - **Plugin completo, em tempo real:** canais com latências diferentes, um bus, um retorno de reverb e a Referência. Atrasos aplicados nos parâmetros, impulso saindo exatamente no atraso certo, resultado salvo no projeto e desfazer.
 
 ## Limitações conhecidas
