@@ -45,6 +45,7 @@ public:
     int getRole() const noexcept;
     int getDelay() const noexcept;
     bool getAuto() const noexcept;
+    int getRefHold() const noexcept;
     int getSlot() const noexcept { return slot; }
     double getSampleRateNow() const noexcept { return currentSampleRate.load(); }
     bool isLive() const noexcept;
@@ -85,6 +86,8 @@ private:
     std::atomic<float>* autoParam = nullptr;
     std::atomic<float>* fxLatParam = nullptr;
     std::atomic<float>* fxMeasureParam = nullptr;
+    std::atomic<float>* refHoldParam = nullptr;
+    juce::int64 lastSummaryTime = 0;
 
     std::atomic<double> currentSampleRate { 48000.0 };
     std::atomic<bool> isPrepared { false };

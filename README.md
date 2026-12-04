@@ -128,7 +128,8 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 - **Contagem:** quantos canais e retornos com o plugin estão sendo processados agora.
 - **Medir e ajustar tudo:** pede confirmação antes de cortar o som.
 - **Desfazer a última medição:** volta todos os atrasos para como estavam antes.
-- **Resumo:** o caminho mais lento (em amostras e ms), qual canal é, e a sincronia usada ("exata, ao vivo" ou "exata, relógio do Logic").
+- **Resumo:** o alvo (o caminho mais lento, em amostras e ms), qual canal é, e a sincronia usada ("exata, ao vivo" ou "exata, relógio do Logic").
+- **Alvo guardado:** o alvo da última medição fica salvo. Se algum canal não puder ser medido (mudo, fader em −∞), o alvo **não diminui**: assim os canais não medidos, que ficam com o atraso de antes, continuam alinhados com os outros. Quando todos os canais são medidos, o alvo pode diminuir (menos latência). Dá para digitar o valor à mão; no template da igreja ele começa em 2476, o valor da planilha.
 - **Lista:** cada plugin do projeto, com o atraso atual, o caminho medido e a situação. Verde = ajustado; amarelo = ajustado com algum aviso; vermelho = não deu para medir.
 
 ### Canal
@@ -167,7 +168,7 @@ Com entradas ao vivo, a compensação do Logic não alinha os canais monitorados
 Sempre que trocar ou acrescentar um plugin com latência, mudar um ajuste que mexe na latência (por exemplo, *lookahead* ou modo de qualidade), mudar o roteamento de buses e grupos ou mudar a taxa de amostragem.
 
 **Um canal ficou "não medido". E agora?**
-O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **fader em −∞** ou saída que não vai para a Referência. Abra o fader, tire o mute e meça de novo. O atraso desse canal fica como estava.
+O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **fader em −∞** ou saída que não vai para a Referência. O atraso desse canal fica como estava, e o **alvo guardado** garante que ele continue alinhado com os outros. Se mexeu nos plugins desse canal, abra o fader, tire o mute e meça de novo.
 
 **Um canal ficou "não processado". E agora?**
 O Logic não estava processando aquele canal. Numa entrada, ligue a monitoração (**I**). Num aux que funciona como canal (como os de baixo), precisa estar chegando algum sinal nele.

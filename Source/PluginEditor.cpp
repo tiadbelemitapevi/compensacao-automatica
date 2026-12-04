@@ -399,6 +399,14 @@ ReferenciaPanel::ReferenciaPanel (AlAudioProcessor& p) : proc (p)
     summaryLabel.setJustificationType (Justification::topLeft);
     addAndMakeVisible (summaryLabel);
 
+    alui::style (holdLabel, 13.0f, alui::dimText);
+    holdLabel.setText (alui::u ("Alvo guardado (amostras): canais não medidos continuam alinhados a ele"), dontSendNotification);
+    addAndMakeVisible (holdLabel);
+
+    alui::styleSlider (holdSlider);
+    holdAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "refHold", holdSlider);
+    addAndMakeVisible (holdSlider);
+
     viewport.setViewedComponent (&list, false);
     viewport.setScrollBarsShown (true, false);
     addAndMakeVisible (viewport);
@@ -454,8 +462,13 @@ void ReferenciaPanel::resized()
 
     r.removeFromTop (24);   // barra de progresso
     stateLabel.setBounds (r.removeFromTop (38));
-    summaryLabel.setBounds (r.removeFromTop (38));
-    r.removeFromTop (4);
+    summaryLabel.setBounds (r.removeFromTop (54));
+    {
+        auto row = r.removeFromTop (26);
+        holdLabel.setBounds (row.removeFromLeft (row.getWidth() / 2));
+        holdSlider.setBounds (row);
+    }
+    r.removeFromTop (6);
     hintLabel.setBounds (r.removeFromBottom (48));
     headerArea = r.removeFromTop (18);
     viewport.setBounds (r);
@@ -557,11 +570,19 @@ void ReferenciaPanel::refresh()
         rows = ctrl->rows();
         const auto sum = ctrl->summary();
         if (sum.timeMs > 0 && sum.ok)
-            summary << alui::u ("Última medição (") << alui::timeText (sum.timeMs) << alui::u ("): caminho mais lento ")
+        {
+            summary << alui::u ("Última medição (") << alui::timeText (sum.timeMs) << alui::u ("): alvo ")
                     << alui::samplesText (sum.reference, sr) << " (" << String::fromUTF8 (sum.referenceName.c_str()) << ")"
-                    << alui::u ("\nSincronia: ")
-                    << (sum.method == aln::methodCycle ? alui::u ("exata, ao vivo (ciclos de áudio)")
-                                                       : sum.method == aln::methodClock ? alui::u ("exata, relógio do Logic (reprodução)") : String ("?"));
+                    << alui::u ("  |  sincronia: ")
+                    << (sum.method == aln::methodCycle ? alui::u ("exata, ao vivo")
+                                                       : sum.method == aln::methodClock ? alui::u ("exata, relógio do Logic") : String ("?"));
+            if (sum.notMeasured > 0)
+                summary << alui::u ("\nAtenção: ") << sum.notMeasured
+                        << (sum.notMeasured == 1 ? alui::u (" canal não foi medido e ficou") : alui::u (" canais não foram medidos e ficaram"))
+                        << alui::u (" com o atraso de antes")
+                        << (sum.usedHold ? alui::u (" (o alvo guardado foi mantido para eles continuarem alinhados).")
+                                         : alui::u (". Abra o fader / tire o mute e meça de novo."));
+        }
     }
     if (summary.isEmpty())
         summary = alui::u ("Ainda não medido nesta sessão.");

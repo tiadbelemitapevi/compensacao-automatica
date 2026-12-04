@@ -93,7 +93,9 @@ private:
     void layoutList();
 
     AlAudioProcessor& proc;
-    juce::Label countsLabel, stateLabel, summaryLabel, hintLabel;
+    juce::Label countsLabel, stateLabel, summaryLabel, hintLabel, holdLabel;
+    juce::Slider holdSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> holdAtt;
     juce::Rectangle<int> headerArea;
     juce::TextButton measureButton, confirmButton, cancelButton, undoButton;
     juce::Viewport viewport;

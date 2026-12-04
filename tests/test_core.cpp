@@ -243,12 +243,12 @@ struct Sim
 };
 
 // Roda uma medição completa. Devolve as linhas do controlador.
-static std::vector<Controller::Row> measure (Sim& sim, Controller& ctrl, std::string& err, MeasResult& summary)
+static std::vector<Controller::Row> measure (Sim& sim, Controller& ctrl, std::string& err, MeasResult& summary, int refHold = 0)
 {
     // aquecimento: todos ficam "vivos"
     for (int i = 0; i < 30; ++i) { sim.runCycle(); sim.timers(); }
 
-    if (! ctrl.start (sim.refSlot, sim.wallNs, err))
+    if (! ctrl.start (sim.refSlot, sim.wallNs, err, refHold))
         return {};
 
     const auto t0 = std::chrono::steady_clock::now();
@@ -499,6 +499,46 @@ int main()
         CHECK (captureContinuous (d, methodCycle, 48000.0, 0, 6000), "bloco só atrasado não é buraco");
         d.blocks[5].clock += 1024.0; d.blocks[6].clock += 1024.0; d.blocks[7].clock += 1024.0;
         CHECK (! captureContinuous (d, methodCycle, 48000.0, 0, 6000), "salto no relógio é buraco");
+        sim.releaseAll();
+    }
+
+    // 3e) O canal mais lento (BAIXO-LO) está mudo. Com o alvo guardado (2476), os
+    //     outros ficam com os mesmos atrasos de antes e o BAIXO-LO continua alinhado.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777);
+        sim.findEng ("BAIXO-LO", roleCanal)->param = 0;   // alinhado ao alvo 2476
+        sim.at ("BAIXO-LO").mute = true;
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 2476);
+        CHECK (err.empty(), "alvo guardado: erro " << err);
+        CHECK (sum.reference == 2476 && sum.usedHold && sum.measuredMax == 1350 && sum.notMeasured == 3,
+               "alvo guardado: referência " << sum.reference << " medido " << sum.measuredMax << " não medidos " << sum.notMeasured);
+        CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("CAIXA-TOP", roleCanal) == 1126 && sim.delayOf ("BAIXO-LO", roleCanal) == 0,
+               "alvo guardado: atrasos TOM-1 " << sim.delayOf ("TOM-1", roleCanal) << " CAIXA-TOP " << sim.delayOf ("CAIXA-TOP", roleCanal));
+        CHECK (sim.delayOf ("EF-BAT", roleRetFim) == 193, "alvo guardado: EF-BAT " << sim.delayOf ("EF-BAT", roleRetFim));
+        sim.releaseAll();
+    }
+
+    // 3f) Sem alvo guardado o alvo é o mais lento medido (e avisa os não medidos).
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777);
+        sim.at ("BAIXO-LO").mute = true;
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        measure (sim, ctrl, err, sum, 0);
+        CHECK (sum.reference == 1350 && ! sum.usedHold && sum.notMeasured == 3, "sem alvo: referência " << sum.reference);
+        sim.releaseAll();
+    }
+
+    // 3g) Todos medidos: o alvo pode diminuir (menos latência) mesmo com alvo guardado maior.
+    {
+        Sim sim; buildTemplate (sim);
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        measure (sim, ctrl, err, sum, 3000);
+        CHECK (sum.reference == 2476 && ! sum.usedHold && sum.notMeasured == 0, "todos medidos: referência " << sum.reference << " não medidos " << sum.notMeasured);
         sim.releaseAll();
     }
 

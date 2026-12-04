@@ -39,6 +39,14 @@ AudioProcessorValueTreeState::ParameterLayout AlAudioProcessor::createLayout()
 
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "fxMeasure", 1 }, String::fromUTF8 ("Medir plugins do retorno"), false,
                                                       AudioParameterBoolAttributes().withAutomatable (false)));
+
+    // Referência: alvo guardado (caminho mais lento da última medição). Se faltar
+    // medir algum canal, o alvo não diminui, para os não medidos continuarem alinhados.
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "refHold", 1 }, "Alvo guardado", 0, aln::kMaxDelay, 0,
+                                                     AudioParameterIntAttributes()
+                                                         .withAutomatable (false)
+                                                         .withStringFromValueFunction ([] (int v, int) { return String (v) + " amostras"; })
+                                                         .withValueFromStringFunction ([] (const String& t) { return t.getIntValue(); })));
     return layout;
 }
 
@@ -54,6 +62,7 @@ AlAudioProcessor::AlAudioProcessor()
     autoParam      = apvts.getRawParameterValue ("auto");
     fxLatParam     = apvts.getRawParameterValue ("fxLat");
     fxMeasureParam = apvts.getRawParameterValue ("fxMeasure");
+    refHoldParam   = apvts.getRawParameterValue ("refHold");
 
     slot = reg.claim();
     publishToSlot();
@@ -71,6 +80,7 @@ AlAudioProcessor::~AlAudioProcessor()
 int AlAudioProcessor::getRole() const noexcept   { return jlimit (0, 3, (int) roleParam->load()); }
 int AlAudioProcessor::getDelay() const noexcept  { return jlimit (0, aln::kMaxDelay, (int) std::lround (delayParam->load())); }
 bool AlAudioProcessor::getAuto() const noexcept  { return autoParam->load() > 0.5f; }
+int AlAudioProcessor::getRefHold() const noexcept { return jlimit (0, aln::kMaxDelay, (int) std::lround (refHoldParam->load())); }
 
 bool AlAudioProcessor::isLive() const noexcept
 {
@@ -154,6 +164,22 @@ void AlAudioProcessor::timerCallback()
     {
         if (! controller) controller = std::make_unique<aln::Controller> (reg);
         controller->tick (wallClockNs(), Time::currentTimeMillis());
+
+        // Medição nova aplicada: guarda o alvo usado.
+        if (controller->phase() == aln::phaseIdle)
+        {
+            const auto sum = controller->summary();
+            if (sum.ok && sum.timeMs != 0 && sum.timeMs != lastSummaryTime)
+            {
+                lastSummaryTime = sum.timeMs;
+                if (auto* prm = dynamic_cast<AudioParameterInt*> (apvts.getParameter ("refHold")))
+                {
+                    prm->beginChangeGesture();
+                    *prm = jlimit (0, aln::kMaxDelay, sum.reference);
+                    prm->endChangeGesture();
+                }
+            }
+        }
     }
     else if (controller && controller->phase() == aln::phaseIdle)
     {
@@ -168,7 +194,7 @@ bool AlAudioProcessor::startMeasurement (String& error)
     publishToSlot();
 
     std::string err;
-    if (! controller->start (slot, wallClockNs(), err))
+    if (! controller->start (slot, wallClockNs(), err, getRefHold()))
     {
         error = String::fromUTF8 (err.c_str());
         return false;

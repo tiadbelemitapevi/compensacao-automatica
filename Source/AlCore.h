@@ -640,6 +640,7 @@ struct MeasInput
     MeasureTiming timing;
     uint32_t measId = 0;
     int refIndex = -1;
+    int refHold = 0;        // alvo guardado (caminho mais lento da última medição completa)
     std::vector<Participant> parts;
 };
 
@@ -661,7 +662,10 @@ struct MeasResult
     bool ok = false;
     std::string error;
     int method = methodNone;
-    int reference = 0;          // caminho mais lento (amostras)
+    int reference = 0;          // alvo usado: caminho mais lento (amostras)
+    int measuredMax = 0;        // o mais lento entre os medidos agora
+    int notMeasured = 0;        // canais com ajuste automático que não deu para medir
+    bool usedHold = false;      // manteve o alvo guardado porque faltou medir canais
     std::string referenceName;
     double sampleRate = 48000.0;
     int64_t timeMs = 0;
@@ -916,6 +920,22 @@ inline MeasResult analyze (const MeasInput& in)
         return out;
     }
 
+    // Canais com ajuste automático que ficaram sem medir continuam com o atraso
+    // antigo, alinhados ao alvo guardado. Nesse caso o alvo não pode diminuir,
+    // senão eles ficam desalinhados quando voltarem a tocar.
+    int notMeasured = 0;
+    for (size_t i = 0; i < in.parts.size(); ++i)
+        if (in.parts[i].role == roleCanal && in.parts[i].autoOn && ! pathHit[i].ok) ++notMeasured;
+
+    out.measuredMax = reference;
+    out.notMeasured = notMeasured;
+    if (notMeasured > 0 && in.refHold > reference)
+    {
+        reference = in.refHold;
+        refName = "alvo guardado";
+        out.usedHold = true;
+    }
+
     out.reference = reference;
     out.referenceName = refName;
 
@@ -1031,7 +1051,7 @@ public:
     };
 
     // Começa uma medição. selfSlot: o slot desta Referência.
-    bool start (int selfSlot, int64_t nowNs, std::string& err)
+    bool start (int selfSlot, int64_t nowNs, std::string& err, int refHold = 0)
     {
         if (reg.phase.load() != phaseIdle) { err = "já existe uma medição em andamento"; return false; }
         if (worker.joinable()) worker.join();
@@ -1045,6 +1065,7 @@ public:
 
         input = std::make_unique<MeasInput>();
         input->sampleRate = sr;
+        input->refHold = std::max (0, refHold);
         input->timing = MeasureTiming::forRate (sr);
 
         int numRefs = 0;

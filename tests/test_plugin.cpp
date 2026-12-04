@@ -165,6 +165,7 @@ int main (int argc, char** argv)
     CHECK (chC->getDelay() == 0, "BAIXO atraso " << chC->getDelay());
     CHECK (chD->getDelay() == 555, "PC (fader -inf) deveria manter 555, está " << chD->getDelay());
     CHECK (rFim->getDelay() == 200, "REVERB (fim) atraso " << rFim->getDelay());
+    CHECK (ref->getRefHold() == 1000, "alvo guardado na Referência: " << ref->getRefHold());
     CHECK (chA->getLastResult().status == aln::stOk && chA->getLastResult().path == 200, "resultado salvo no canal VOZ");
     CHECK (chD->getLastResult().status == aln::stNotDetected, "PC deveria ficar como 'não chegou'");
 
