@@ -4,6 +4,7 @@
 // compressão paralela, canal com fader em -inf e canal mudo.
 // Confere os atrasos calculados com os valores que dão alinhamento exato.
 
+#include <algorithm>
 #include "../Source/AlCore.h"
 #include <chrono>
 #include <cstdio>
@@ -517,6 +518,40 @@ int main()
         CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("CAIXA-TOP", roleCanal) == 1126 && sim.delayOf ("BAIXO-LO", roleCanal) == 0,
                "alvo guardado: atrasos TOM-1 " << sim.delayOf ("TOM-1", roleCanal) << " CAIXA-TOP " << sim.delayOf ("CAIXA-TOP", roleCanal));
         CHECK (sim.delayOf ("EF-BAT", roleRetFim) == 193, "alvo guardado: EF-BAT " << sim.delayOf ("EF-BAT", roleRetFim));
+        sim.releaseAll();
+    }
+
+    // 3h) Silêncio total, mas com uma Compensação (Canal, automático desligado, atraso 0)
+    //     no BAIXO-IN: o chiado dela pelos envios acorda os auxes de baixo, que passam
+    //     a ser medidos. O próprio BAIXO-IN não chega (os auxes calam a entrada) e,
+    //     por estar no manual, não conta como canal faltando.
+    {
+        Sim sim; buildTemplate (sim); sim.silentInputs = true;
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        {   // insere no 1º insert do BAIXO-IN
+            sim.eng ("BAIXO-IN", roleCanal);
+            auto& ins = sim.at ("BAIXO-IN").ins;
+            std::rotate (ins.begin(), ins.end() - 1, ins.end());
+            auto* e = sim.findEng ("BAIXO-IN", roleCanal);
+            e->param = 0;
+            registry().slots[e->slot].autoOn.store (0);
+        }
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 3000);
+        CHECK (err.empty(), "baixo com chiado: erro " << err);
+        const auto* lo = rowOf (rows, "BAIXO-LO", roleCanal);
+        const auto* hi = rowOf (rows, "BAIXO-HI", roleCanal);
+        const auto* in = rowOf (rows, "BAIXO-IN", roleCanal);
+        CHECK (lo && lo->res.status == stOk && lo->res.path == 2476, "baixo com chiado: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1));
+        CHECK (hi && hi->res.status == stOk && hi->res.path == 204, "baixo com chiado: BAIXO-HI " << (hi ? statusText (hi->res.status) : "?") << " caminho " << (hi ? hi->res.path : -1));
+        CHECK (in && in->res.status == stNotDetected, "baixo com chiado: BAIXO-IN deveria ser 'não chegou', veio " << (in ? statusText (in->res.status) : "?"));
+        CHECK (sum.reference == 2476 && sum.referenceName == "BAIXO-LO" && ! sum.usedHold && sum.notMeasured == 0,
+               "baixo com chiado: referência " << sum.reference << " (" << sum.referenceName << ") não medidos " << sum.notMeasured);
+        CHECK (sim.delayOf ("BAIXO-LO", roleCanal) == 0 && sim.delayOf ("BAIXO-HI", roleCanal) == 2476 - 204 && sim.delayOf ("BAIXO-IN", roleCanal) == 0,
+               "baixo com chiado: atrasos LO " << sim.delayOf ("BAIXO-LO", roleCanal) << " HI " << sim.delayOf ("BAIXO-HI", roleCanal) << " IN " << sim.delayOf ("BAIXO-IN", roleCanal));
+        CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("EF-BAT", roleRetFim) == 193, "baixo com chiado: os outros");
+        std::cout << "-- baixo com chiado: referência " << sum.reference << " (" << sum.referenceName << "), BAIXO-IN: " << (in ? statusText (in->res.status) : "?") << std::endl;
         sim.releaseAll();
     }
 
