@@ -150,6 +150,14 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 - **Latência dos plugins do efeito** e **Medir sozinho:** veja o passo 4.
 - **Par encontrado / Falta o par:** confere se o início e o fim estão no mesmo aux.
 
+## Usando junto com o PFL Solo
+
+Os dois plugins foram feitos para o mesmo template e não atrapalham um ao outro:
+
+- **No mesmo canal:** Compensação Automática no **1º insert**, [PFL Solo](https://github.com/tiadbelemitapevi/pfl-solo) no **último**.
+- **Na LIVE:** a Referência vai no 1º insert. O aux de monitor (MON) recebe a LIVE pelo envio, depois de toda a cadeia dela; por isso o fone também fica mudo durante a medição.
+- **Antes de medir, desligue os PFL.** Um canal em PFL leva o ruído de teste direto para o fone, porque o PFL pega o sinal antes da LIVE.
+
 ## Perguntas frequentes
 
 **Por que não usar a compensação de latência do próprio Logic?**
