@@ -743,12 +743,18 @@ inline bool captureContinuous (const Capture& det, int method, double sr, int64_
         const auto& a = det.blocks[(size_t) i - 1];
         const auto& b = det.blocks[(size_t) i];
         if (det.indexOf (a.local) >= base + span) break;
-        if (method == methodCycle)
+        if (a.clockOk && b.clockOk)
+        {
+            // Com o relógio do Logic: bloco pulado = salto no sample time.
+            // (um bloco só atrasado, sem pular, não conta)
+            if (std::abs (b.clock - (a.clock + a.n)) > 2.0) return false;
+        }
+        else if (method == methodCycle)
         {
             const double period = 1.0e9 * a.n / sr;
-            if ((double) (b.wall - a.wall) > 1.6 * period) return false;
+            if ((double) (b.wall - a.wall) > 2.5 * period) return false;
         }
-        else if (std::abs (b.clock - (a.clock + a.n)) > 2.0)
+        else
         {
             return false;
         }

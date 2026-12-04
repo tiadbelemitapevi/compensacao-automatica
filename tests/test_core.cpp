@@ -493,6 +493,12 @@ int main()
         c.numBlocks = 8; c.written = 8 * 1024;
         CHECK (! captureContinuous (c, methodCycle, 48000.0, 0, 6000), "captura com buraco deveria ser recusada");
         CHECK (captureContinuous (c, methodCycle, 48000.0, 0, 3000), "trecho contínuo deveria ser aceito");
+        // Com relógio: bloco atrasado (sem pular) passa; bloco pulado (salto no relógio) é recusado.
+        Capture d = c;
+        for (int b = 0; b < 8; ++b) { d.blocks[(size_t) b].clockOk = 1; d.blocks[(size_t) b].clock = 1024.0 * b; }
+        CHECK (captureContinuous (d, methodCycle, 48000.0, 0, 6000), "bloco só atrasado não é buraco");
+        d.blocks[5].clock += 1024.0; d.blocks[6].clock += 1024.0; d.blocks[7].clock += 1024.0;
+        CHECK (! captureContinuous (d, methodCycle, 48000.0, 0, 6000), "salto no relógio é buraco");
         sim.releaseAll();
     }
 
