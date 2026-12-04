@@ -63,6 +63,10 @@ struct Sim
     int labelOffsetInput = -96;
     bool clockOk = true;
     bool bursts = false;         // reprodução: blocos em rajadas
+    bool silentInputs = false;   // madrugada: entradas em silêncio digital
+    std::string floorInput;      // ...menos esta, que tem o chiado de um DI ligado (-90 dBFS)
+    bool skipSilentAux = true;   // como o Logic: aux sem nada chegando não é processado
+    std::map<std::string, int> processedCycles;
     int64_t cycle = 0;
     int64_t wallNs = 1'000'000'000;
     std::mt19937 rng { 7 };
@@ -86,6 +90,7 @@ struct Sim
         in.eng->prepare (sr);
         in.slot = reg.claim();
         auto& s = reg.slots[in.slot];
+        s.sampleRate.store (sr);
         s.role.store (role);
         s.setName (node.c_str());
         s.fxMeasure.store (fxMeasure ? 1 : 0);
@@ -142,14 +147,22 @@ struct Sim
             {
                 for (int i = 0; i < n; ++i)   // "som ao vivo": seno + ruído baixinho
                 {
-                    const float v = 0.1f * std::sin ((float) (cycle * n + i) * 0.03f) + 0.01f * ((float) (rng() % 1000) / 500.0f - 1.0f);
+                    const float v = silentInputs ? (nd.name == floorInput ? 3.0e-5f * ((float) (rng() % 1000) / 500.0f - 1.0f) : 0.0f) : 0.1f * std::sin ((float) (cycle * n + i) * 0.03f) + 0.01f * ((float) (rng() % 1000) / 500.0f - 1.0f);
                     buf[0][(size_t) i] = v; buf[1][(size_t) i] = v;
                 }
             }
             else
             {
                 buf = nd.acc;
+                bool silent = true;
+                for (auto& ch : buf) for (float v : ch) if (v != 0.0f) { silent = false; break; }
+                if (skipSilentAux && silent)
+                {
+                    t += jitter (rng) / 4;
+                    continue;   // o Logic não processa: nem os plugins do aux rodam
+                }
             }
+            processedCycles[nd.name]++;
 
             float* io[2] = { buf[0].data(), buf[1].data() };
             const double label = (double) (cycle * n + (nd.input ? labelOffsetInput : 0));
@@ -434,6 +447,52 @@ int main()
         CHECK (err.empty(), "reprodução: erro " << err);
         checkTemplate (sim, rows, sum, "reprodução");
         CHECK (sum.method == methodClock, "reprodução deveria usar o relógio");
+        sim.releaseAll();
+    }
+
+    // 3b) Madrugada: entradas em silêncio digital, então o Logic não processa
+    //     nenhum aux (nem a Referência) antes de medir. A medição tem que acordar tudo.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777); sim.silentInputs = true; sim.floorInput = "BAIXO-IN";
+        for (int i = 0; i < 30; ++i) { sim.runCycle(); sim.timers(); }
+        CHECK (sim.processedCycles["REV-VOZ"] == 0 && sim.processedCycles["EF-BAT"] == 0 && sim.processedCycles["VOCAIS"] == 0, "com as vozes em silêncio, os auxes delas não deveriam rodar");
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum);
+        CHECK (err.empty(), "madrugada: erro " << err);
+        checkTemplate (sim, rows, sum, "madrugada (auxes acordam na medição)");
+        sim.releaseAll();
+    }
+
+    // 3c) Silêncio digital absoluto, até no BAIXO-IN: os auxes de baixo (que só recebem
+    //     envios do BAIXO-IN, sem plugin) não rodam e são avisados; o resto mede certo.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777); sim.silentInputs = true;
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum);
+        CHECK (err.empty(), "silêncio total: erro " << err);
+        for (auto nm : { "BAIXO-LO", "BAIXO-HI" })
+        {
+            const auto* r = rowOf (rows, nm, roleCanal);
+            CHECK (r && r->res.status == stNotProcessed, "silêncio total: " << nm << " deveria ser 'não processado'");
+        }
+        CHECK (sum.reference == 1350 && sim.delayOf ("TOM-1", roleCanal) == 1350 - 108 && sim.delayOf ("EF-BAT", roleRetFim) == 193,
+               "silêncio total: os outros deveriam medir certo (ref " << sum.reference << ")");
+        sim.releaseAll();
+    }
+
+    // 3d) Captura com buraco (o Logic parou de processar no meio) é recusada.
+    {
+        Sim sim; buildTemplate (sim); sim.silentInputs = true;
+        // Desliga o chiado tirando a parte do canal: um aux "retorno" sem par alimentado só por silêncio
+        // não chega a rodar; aqui só conferimos que a análise recusa capturas com buracos.
+        Capture c; c.reset (10000, 64);
+        c.started = true; c.localStart = 0;
+        for (int b = 0; b < 8; ++b) { c.blocks[(size_t) b] = { (int64_t) b * 1024, (int64_t) (b < 4 ? b : b + 3) * 21'333'333LL, 0.0, 1024, 0 }; }
+        c.numBlocks = 8; c.written = 8 * 1024;
+        CHECK (! captureContinuous (c, methodCycle, 48000.0, 0, 6000), "captura com buraco deveria ser recusada");
+        CHECK (captureContinuous (c, methodCycle, 48000.0, 0, 3000), "trecho contínuo deveria ser aceito");
         sim.releaseAll();
     }
 

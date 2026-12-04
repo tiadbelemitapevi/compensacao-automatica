@@ -36,6 +36,8 @@ constexpr int kMaxDelay   = 32768;   // amostras
 constexpr int kRing       = 65536;   // potência de 2, maior que kMaxDelay + maior bloco
 constexpr int kFadeLen    = 1024;    // troca de atraso sem estalo
 constexpr float kNoiseAmp = 0.25f;   // ruído uniforme: RMS ~ -17 dBFS
+constexpr float kKeepAlive = 1.6e-5f; // ~ -96 dBFS: na medição, nada fica em silêncio digital
+                                      // (o Logic para de processar um aux quando não chega nada nele)
 
 enum Role : int { roleCanal = 0, roleRetInicio = 1, roleRetFim = 2, roleReferencia = 3 };
 enum Phase : int { phaseIdle = 0, phaseRunning = 1, phaseAnalyzing = 2, phaseApplying = 3 };
@@ -54,7 +56,8 @@ enum Status : int
     stRetNoReturn,    // o ruído do retorno não chegou na Referência
     stRetLate,        // o retorno já chega depois do seco: atraso 0
     stRetInfo,        // retorno início: só mede
-    stReference       // a própria Referência
+    stReference,      // a própria Referência
+    stInterrupted     // o Logic parou de processar este caminho no meio da medição
 };
 
 enum Flags : int
@@ -310,15 +313,19 @@ public:
         else
             curDelay = -1;
 
-        // 3) Mudo durante a medição: só o ruído de teste passa.
+        // 3) Mudo durante a medição: só o ruído de teste passa. Fora a Referência,
+        //    todos soltam um chiado inaudível (-96 dBFS) em vez de silêncio digital,
+        //    para o Logic continuar processando buses, retornos e a Referência.
         const float target = measuring ? 0.0f : 1.0f;
         if (muteGain != target || target != 1.0f)
         {
             const float step = (float) (1.0 / (0.010 * sampleRate));
+            const bool keep = measuring && role != roleReferencia;
             for (int i = 0; i < n; ++i)
             {
                 muteGain = target > muteGain ? std::min (target, muteGain + step) : std::max (target, muteGain - step);
-                for (int ch = 0; ch < numCh; ++ch) io[ch][i] *= muteGain;
+                const float ka = keep ? kKeepAlive * keepAlive.next() / kNoiseAmp : 0.0f;
+                for (int ch = 0; ch < numCh; ++ch) io[ch][i] = io[ch][i] * muteGain + ka;
             }
         }
 
@@ -440,6 +447,7 @@ private:
     float muteGain = 1.0f;
     int64_t local = 0;
     Noise noise { 1 };
+    Noise keepAlive { 0x2468ace1u };
     int injPos = 0, injLen = 0;
 };
 
@@ -508,6 +516,7 @@ struct Hit
     bool  twoPaths = false;
     int   secondLag = 0;
     float secondRel = 0.0f;
+    bool  interrupted = false;   // o detector ficou sem processar no meio
 };
 
 class Correlator
@@ -716,6 +725,37 @@ inline bool allClocksOk (const Capture& c)
     return true;
 }
 
+// Os blocos gravados do detector cobrem [base, base + span) sem buracos?
+// (o Logic pode parar de processar um aux no meio; aí a conta não vale)
+inline bool captureContinuous (const Capture& det, int method, double sr, int64_t base, int64_t span)
+{
+    int first = -1;
+    for (int i = 0; i < det.numBlocks; ++i)
+    {
+        const auto& b = det.blocks[(size_t) i];
+        const int64_t start = det.indexOf (b.local);
+        if (start + b.n > base) { first = i; break; }
+    }
+    if (first < 0) return false;
+
+    for (int i = first + 1; i < det.numBlocks; ++i)
+    {
+        const auto& a = det.blocks[(size_t) i - 1];
+        const auto& b = det.blocks[(size_t) i];
+        if (det.indexOf (a.local) >= base + span) break;
+        if (method == methodCycle)
+        {
+            const double period = 1.0e9 * a.n / sr;
+            if ((double) (b.wall - a.wall) > 1.6 * period) return false;
+        }
+        else if (std::abs (b.clock - (a.clock + a.n)) > 2.0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Onde, na gravação do detector, cairia a injeção com atraso zero.
 inline bool mapInjection (const BlockRec& inj, const Capture& det, int method, double sr, int64_t& base)
 {
@@ -823,7 +863,13 @@ inline MeasResult analyze (const MeasInput& in)
         if (! mapInjection (inj.injRec, det.cap, out.method, in.sampleRate, base)) return {};
         if (! corr[(size_t) injP])
             corr[(size_t) injP] = std::make_unique<Correlator> (makeSequence (inj.seed, inj.injLen), T.pre, T.post);
-        return corr[(size_t) injP]->run (det.cap, base);
+        Hit h = corr[(size_t) injP]->run (det.cap, base);
+        if (h.ok && ! captureContinuous (det.cap, out.method, in.sampleRate, base - T.pre, (int64_t) T.pre + T.post + inj.injLen))
+        {
+            h.ok = false;
+            h.interrupted = true;
+        }
+        return h;
     };
 
     // 1) Canais: caminho até a Referência.
@@ -843,7 +889,7 @@ inline MeasResult analyze (const MeasInput& in)
 
         const Hit h = hitOf ((int) i, in.refIndex);
         pathHit[i] = h;
-        if (! h.ok) { r.status = stNotDetected; continue; }
+        if (! h.ok) { r.status = h.interrupted ? stInterrupted : stNotDetected; continue; }
 
         r.path = h.lag;
         r.levelDb = toDb (std::abs (h.amp));
@@ -901,10 +947,10 @@ inline MeasResult analyze (const MeasInput& in)
         if (fim.pair < 0) { r.status = stRetNoPair; continue; }
         const int ini = fim.pair;
 
-        if (fim.injState != 2) { r.status = stNotProcessed; continue; }
+        if (fim.injState != 2 || in.parts[(size_t) ini].cap.numBlocks == 0) { r.status = stNotProcessed; continue; }
 
         const Hit q = hitOf ((int) f, in.refIndex);
-        if (! q.ok) { r.status = stRetNoReturn; continue; }
+        if (! q.ok) { r.status = q.interrupted ? stInterrupted : stRetNoReturn; continue; }
         r.levelDb = toDb (std::abs (q.amp));
 
         int fx = fim.fxLatency;
@@ -984,9 +1030,12 @@ public:
         if (reg.phase.load() != phaseIdle) { err = "já existe uma medição em andamento"; return false; }
         if (worker.joinable()) worker.join();
 
+        // Não exige que a Referência (nem os retornos) já estejam sendo processados:
+        // o Logic para de processar um aux quando não chega nada nele, e volta assim
+        // que a medição começa (os canais soltam o chiado de -96 dBFS).
         auto& self = reg.slots[selfSlot];
         const double sr = self.sampleRate.load();
-        if (sr <= 0 || ! isSlotLive (self, nowNs)) { err = "a Referência não está recebendo áudio (o Logic não está processando este aux)"; return false; }
+        if (sr <= 0) { err = "o Logic ainda não preparou este plugin (dê play ou ligue a monitoração e tente de novo)"; return false; }
 
         input = std::make_unique<MeasInput>();
         input->sampleRate = sr;
@@ -1010,8 +1059,13 @@ public:
             p.delay = s.delay.load();
             p.fxLatency = s.fxLatency.load();
             p.fxMeasure = s.fxMeasure.load() != 0;
-            p.injState = isSlotLive (s, nowNs) ? 0 : -1;   // -1: não está sendo processado
-            if (p.injState == 0 && std::abs (s.sampleRate.load() - sr) > 1.0) { err = "há canais com taxa de amostragem diferente"; return false; }
+            const double ssr = s.sampleRate.load();
+            p.injState = ssr > 0 ? 0 : -1;   // -1: o Logic nunca preparou este plugin
+            if (ssr > 0 && std::abs (ssr - sr) > 1.0)
+            {
+                if (isSlotLive (s, nowNs)) { err = "há canais com taxa de amostragem diferente"; return false; }
+                p.injState = -1;
+            }
             input->parts.push_back (std::move (p));
         }
 
@@ -1044,7 +1098,7 @@ public:
             if (injects) p.injIndex = k++;
         }
 
-        if (k == 0) { err = "nenhum canal com Alinhador está sendo processado"; return false; }
+        if (k == 0) { err = "nenhum canal com o plugin está no projeto"; return false; }
 
         const double durSec = 0.4 + (k - 1) * T.spacingSec + (double) (T.M + T.post) / sr + 0.3;
         endWall = nowNs + nsFromSeconds (durSec);
@@ -1319,6 +1373,7 @@ inline const char* statusText (int st)
         case stRetLate:       return "o retorno já chega depois do seco: atraso 0";
         case stRetInfo:       return "mede os envios (o atraso fica no \"Retorno: fim\")";
         case stReference:     return "referência";
+        case stInterrupted:   return "não medido: o Logic parou de processar este caminho no meio da medição";
         default:              return "";
     }
 }

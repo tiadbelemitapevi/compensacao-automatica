@@ -87,6 +87,7 @@ private:
     std::atomic<float>* fxMeasureParam = nullptr;
 
     std::atomic<double> currentSampleRate { 48000.0 };
+    std::atomic<bool> isPrepared { false };
     double lastRenderSampleTime = -1.0;
     int lastRenderN = 0;
 

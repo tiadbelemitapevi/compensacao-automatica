@@ -600,7 +600,7 @@ void ReferenciaPanel::refresh()
                 if (rr.flags & aln::flagSpread)   it.status << alui::u (" | secos diferentes (") << rr.spreadMin << ".." << rr.spreadMax << ")";
                 if (rr.flags & aln::flagFxMeasured) it.status << alui::u (" | efeito medido: ") << rr.fxUsed;
                 if ((rr.status == aln::stOk || rr.status == aln::stOkManual) && row.role != aln::roleRetInicio && rr.levelDb > -150.0f)
-                    it.status << alui::u (" | nível ") << String (rr.levelDb, 0) << " dB";
+                    it.status << alui::u (" | nível ") << String (roundToInt (rr.levelDb)) << " dB";
                 break;
             }
 

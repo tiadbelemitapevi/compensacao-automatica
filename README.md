@@ -1,3 +1,204 @@
-# Compensação Automática (Logic Pro)
+# Compensação Automática — latência alinhada com um clique, no Logic Pro
 
-Plugin que alinha a latência de todos os canais com um clique. Documentação completa a caminho.
+**Compensação Automática** é um plugin Audio Unit para macOS que faz no Logic Pro o trabalho dos **Sample Delay ajustados à mão**. Com um clique ele mede quanto cada canal atrasa de verdade até a soma final (plugins do canal + buses + grupos) e coloca em cada canal o atraso que falta para todos chegarem juntos. Também alinha **retornos de efeito** e **buses paralelos** com o som seco.
+
+**[⬇️ Baixar o instalador (página de Releases)](https://github.com/tiadbelemitapevi/compensacao-automatica/releases/latest)**
+
+![Janela da Referência depois de medir](docs/tela-referencia.png)
+
+---
+
+## O problema que ele resolve
+
+Plugins como limitadores com *lookahead*, EQs de fase linear, soothe, Trigger e outros têm **latência**: o som sai deles alguns milissegundos depois. Cada canal tem plugins diferentes e passa por buses e grupos diferentes, então cada um chega na soma com um atraso diferente. O resultado é **som desalinhado**: bumbo e baixo fora de fase, caixa "dobrada", vozes com efeito de pente.
+
+Na mixagem ao vivo, muita gente desliga a compensação de latência do Logic e alinha tudo à mão com **Sample Delay** em cada canal. Para isso é preciso:
+
+- descobrir a latência de cada plugin;
+- somar o caminho de cada canal (plugins do canal + cada bus + cada grupo até a saída);
+- calcular quanto falta para cada canal empatar com o mais lento;
+- digitar esse valor em cada Sample Delay;
+- e **refazer tudo** quando troca um plugin, muda um ajuste que mexe na latência ou muda o roteamento.
+
+O **Compensação Automática** faz tudo isso sozinho.
+
+## O que ele faz
+
+- **Mede o caminho real de cada canal.** Não precisa saber a latência de nenhum plugin: ele mede o que o Logic realmente faz, com os plugins, buses e grupos do jeito que estão.
+- **Ajusta todos os canais com um clique.** Cada canal recebe o atraso que falta para empatar com o caminho mais lento. A latência total fica igual à do alinhamento manual.
+- **Alinha retornos de efeito e buses paralelos.** O reverb, o delay ou a compressão paralela ficam alinhados com o som seco de quem manda para eles.
+- **Exato na amostra.** Ao vivo ele sincroniza pelos ciclos de áudio do Logic; na reprodução, pelo relógio de amostras do Logic.
+- **Fica salvo no projeto.** Os atrasos são parâmetros do plugin. Dá para **desfazer** a última medição e ajustar qualquer canal à mão.
+- **Avisa o que não deu para medir.** Canal mudo ou com fader em −∞, canal que chega por dois caminhos, retorno sem par, etc.
+
+## Como funciona
+
+São quatro funções no mesmo plugin, escolhidas no topo da janela:
+
+```
+Canal
+  [Compensação · Canal] [plugins do canal ...] ─► fader ─► buses / grupos ─┐
+        ▲ atraso do canal + ponto do ruído de teste                         │
+                                                                            ▼
+LIVE (aux onde tudo se soma)
+  [Compensação · Referência] [plugins da LIVE ...] ─► saída
+        ▲ mede quando o teste de cada canal chega
+
+Aux de efeito ou bus paralelo
+  [Compensação · Retorno: início] [reverb / compressor ...] [Compensação · Retorno: fim] ─► ...
+        ▲ mede o que chega pelos envios                          ▲ atraso do retorno
+```
+
+- **Canal:** no **1º insert** de cada canal, no lugar do Sample Delay. No dia a dia ele é só o atraso. Na medição, é de onde sai o ruído de teste.
+- **Referência:** no **1º insert do aux onde tudo se soma** (no template da igreja, a **LIVE**). É lá que fica o botão **Medir e ajustar tudo**. Só uma por projeto.
+- **Retorno: início** e **Retorno: fim:** um par em cada aux de efeito ou bus paralelo, no **1º** e no **último** insert. O "início" mede o que chega pelos envios; o "fim" guarda o atraso do retorno.
+- **Buses e grupos não precisam de nada:** a latência deles já entra na medição de cada canal que passa por eles.
+
+**Na medição:** a saída da Referência fica muda, o som ao vivo dos canais é cortado e cada canal solta, um de cada vez, um ruído de teste curto (0,17 s). A Referência descobre, por correlação, exatamente quando o teste de cada canal chegou. Com isso calcula o caminho de cada um, acha o mais lento e manda o atraso certo para cada canal. Depois o som volta sozinho.
+
+## Instalação
+
+1. Baixe o arquivo **`Compensacao-Automatica-x.y.z.pkg`** na [página de Releases](https://github.com/tiadbelemitapevi/compensacao-automatica/releases/latest).
+2. **Feche o Logic Pro.**
+3. Abra o `.pkg` e siga as telas. O instalador pede a senha do Mac.
+4. Se o macOS disser que não pode abrir porque o desenvolvedor não foi identificado, abra **Ajustes do Sistema › Privacidade e Segurança**. Role até o aviso, clique em **Abrir Mesmo Assim** e abra o `.pkg` de novo.
+5. Abra o Logic. O plugin aparece em **Audio Units › Keneth › Compensação Automática**.
+
+**Requisitos:** macOS 11 ou mais novo, Mac com Apple Silicon ou Intel, e Logic Pro.
+
+## Como montar (siga nesta ordem)
+
+### Passo 1 — Desligue a compensação do próprio Logic
+
+Em **Logic Pro › Ajustes › Áudio › Geral**, deixe **Compensação de latência do plug-in** em **Desativada**. Se ela ficar ligada, o Logic também atrasa os canais e a conta dobra.
+
+### Passo 2 — A Referência, no aux onde tudo se soma
+
+1. No aux onde a mixagem se soma (no template: **LIVE**), coloque o plugin no **1º insert**, antes de todos os outros.
+2. No topo da janela, escolha a função **Referência**.
+
+Use **uma** Referência por projeto. Canais que não passam por ela (por exemplo, um canal que sai direto numa saída separada) não entram no alinhamento.
+
+### Passo 3 — Canal, no 1º insert de cada canal
+
+1. Em cada canal, coloque o plugin no **1º insert**. Se ali havia um **Sample Delay** de alinhamento, troque pelo plugin.
+2. A função **Canal** já é a padrão.
+
+Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes**, e não no BAIXO-IN.
+
+### Passo 4 — Retornos de efeito e buses paralelos
+
+Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão paralela**:
+
+1. Plugin no **1º insert**, função **Retorno: início**.
+2. Plugin no **último insert**, função **Retorno: fim**.
+3. Os dois pegam o nome da trilha sozinhos e se encontram pelo nome. A janela mostra **"Par encontrado"**.
+4. **Compressão ou saturação paralela:** na janela do **Retorno: fim**, ligue **Medir sozinho**. Assim ele mede também a latência dos plugins do próprio retorno.
+5. **Reverb, delay, doubler:** deixe **Medir sozinho desligado**. Esses efeitos atrasam o som de propósito (pre-delay, eco), e isso não pode ser "corrigido". Se o efeito tiver latência conhecida, digite em **Latência dos plugins do efeito**; quase sempre é 0.
+
+### Passo 5 — Medir
+
+1. Confira que os canais estão sendo processados (ao vivo: com a monitoração **I** ligada, como no uso normal) e que estão com o **fader aberto e sem mute**. Qualquer nível serve, até −60 dB.
+2. Abra a janela da **Referência** e clique em **Medir e ajustar tudo**.
+3. Leia o aviso e clique em **Cortar o som e medir agora**.
+4. Em alguns segundos (cerca de 0,35 s por canal) os atrasos são aplicados e o som volta. A lista mostra o resultado de cada canal.
+5. **Salve o projeto** (ou **Salvar como Modelo**). Os atrasos ficam salvos.
+
+> **Atenção:** durante a medição a transmissão fica muda e passa um ruído de teste pelos canais. **Meça antes da transmissão**, na passagem de som. Fones ou saídas que pegam o sinal antes da Referência (por exemplo, um PFL ligado) também ouvem o ruído.
+
+### No template da igreja
+
+| Função | Onde |
+|---|---|
+| **Referência** | **LIVE** (1º insert) |
+| **Canal** | todos os canais de entrada que tinham Sample Delay no topo (bateria, caixas, guitarra, violão, teclados, vozes, BACKs, orquestra, PCs, AVULSO) e os auxes **BAIXO-LO**, **BAIXO-HI** e **BAIXO-STR** |
+| **Retorno: início + fim** (Medir sozinho **desligado**) | REV-VOZ, SLAP-DELAY, PING-PONG, REV-LONG, PLATE-VOZ, EF-BANDA, PLATE-BANDA, EF-BAT, EF-B-PLATE, EF-BACK |
+| **Retorno: início + fim** (Medir sozinho **ligado**) | COMP, BAT-COMP |
+| **Nada** | BAIXO-IN (só manda envios), WESLEY (saída separada) e os buses/grupos: CAIXA-BUS, BAT-BUS, BAIXO-BUS, VOCAL-BUS, VOCAIS, AMB-ORQ, HARMONICS, BAT+BAIX, M-FXS, ORQUESTRA, MON |
+
+## As janelas
+
+### Referência
+
+- **Contagem:** quantos canais e retornos com o plugin estão sendo processados agora.
+- **Medir e ajustar tudo:** pede confirmação antes de cortar o som.
+- **Desfazer a última medição:** volta todos os atrasos para como estavam antes.
+- **Resumo:** o caminho mais lento (em amostras e ms), qual canal é, e a sincronia usada ("exata, ao vivo" ou "exata, relógio do Logic").
+- **Lista:** cada plugin do projeto, com o atraso atual, o caminho medido e a situação. Verde = ajustado; amarelo = ajustado com algum aviso; vermelho = não deu para medir.
+
+### Canal
+
+![Janela do Canal](docs/tela-canal.png)
+
+- **Atraso:** o atraso atual, em amostras e em ms.
+- **Ajuste automático:** ligado (padrão), a medição define o atraso. Desligado, o canal mantém o atraso que você puser à mão, e a medição leva esse valor em conta.
+- **Atraso (amostras):** para ajustar à mão.
+- **Última medição:** o caminho até a Referência e o caminho mais lento.
+
+### Retorno: fim e Retorno: início
+
+| Retorno: fim | Retorno: início |
+|---|---|
+| ![](docs/tela-retorno-fim.png) | ![](docs/tela-retorno-inicio.png) |
+
+- **Seco menos molhado:** quanto o som seco de quem manda para o retorno atrasa a mais que o caminho do retorno. É o atraso que o retorno recebe.
+- **Latência dos plugins do efeito** e **Medir sozinho:** veja o passo 4.
+- **Par encontrado / Falta o par:** confere se o início e o fim estão no mesmo aux.
+
+## Perguntas frequentes
+
+**Por que não usar a compensação de latência do próprio Logic?**
+Com entradas ao vivo, a compensação do Logic não alinha os canais monitorados entre si do jeito que a mixagem ao vivo precisa. Por isso o alinhamento manual com Sample Delay era usado, e este plugin automatiza exatamente esse método.
+
+**Quando preciso medir de novo?**
+Sempre que trocar ou acrescentar um plugin com latência, mudar um ajuste que mexe na latência (por exemplo, *lookahead* ou modo de qualidade), mudar o roteamento de buses e grupos ou mudar a taxa de amostragem.
+
+**Um canal ficou "não medido". E agora?**
+O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **fader em −∞** ou saída que não vai para a Referência. Abra o fader, tire o mute e meça de novo. O atraso desse canal fica como estava.
+
+**"Chega por dois caminhos". O que é?**
+O teste desse canal chegou na Referência duas vezes, com tempos diferentes. Normalmente é um envio para um aux paralelo que está sem o par **Retorno: início/fim**.
+
+**Mede ao vivo ou na reprodução?**
+Os dois funcionam. O normal é medir **ao vivo**, com a monitoração ligada, que é como o template é usado.
+
+**Aumenta a latência total?**
+Não além do necessário: tudo é alinhado ao caminho mais lento, igual ao alinhamento manual.
+
+**Qual o atraso máximo?**
+32.768 amostras (683 ms a 48 kHz).
+
+**Gasta processamento?**
+Muito pouco: no dia a dia é só uma linha de atraso. A conta da medição roda fora do áudio.
+
+**Como desinstalar?**
+Feche o Logic e apague `/Library/Audio/Plug-Ins/Components/Compensacao Automatica.component`.
+
+## Testado
+
+- **Simulação do Logic:** uma cópia simplificada do template (entradas, auxes de baixo, buses de caixa e bateria, grupos, compressão paralela, doubler, reverbs com pre-delay, canal com fader em −∞ e canal mudo), em três situações: ao vivo, ao vivo com o transporte parado e reprodução em rajadas. Os atrasos calculados batem com o alinhamento manual feito antes no template: por exemplo CAIXA-TOP 1126, CAIXA-ARO 2175, TOM 2368, EF-BAT 193, EF-B-PLATE 64 e os paralelos em 0.
+- **Plugin completo, em tempo real:** canais com latências diferentes, um bus, um retorno de reverb e a Referência. Atrasos aplicados nos parâmetros, impulso saindo exatamente no atraso certo, resultado salvo no projeto e desfazer.
+
+## Limitações conhecidas
+
+- A medição corta o som por alguns segundos: faça antes da transmissão.
+- Canais mudos ou com fader em −∞ não são medidos.
+- Plugins que trocam o som por outro (por exemplo, um Trigger em 100% amostra) podem impedir a medição daquele canal; nesse caso ajuste à mão.
+- A latência dos próprios reverbs e delays nos retornos não é medida (veja o passo 4).
+- Funciona dentro de um mesmo projeto do Logic aberto. O instalador não é assinado pela Apple, por isso o macOS pode pedir a liberação descrita na instalação.
+
+---
+
+## Para quem for mexer no código
+
+- **`Source/AlCore.h`:** o núcleo, sem JUCE. Registro compartilhado entre as instâncias, linha de atraso, injeção do ruído de teste, gravação, sincronia (ciclos ao vivo ou relógio do Logic), correlação por FFT e o cálculo dos atrasos de canais e retornos.
+- **`Source/PluginProcessor.*` e `Source/PluginEditor.*`:** o plugin e as janelas, em JUCE 8.
+- **`ci/patch_juce.py`:** um pequeno patch no wrapper AU do JUCE que passa para o plugin o carimbo de tempo de cada bloco (o relógio de amostras do Logic).
+- **`tests/test_core.cpp`:** um "Logic de mentira" com a topologia do template, ao vivo, sem relógio e em reprodução.
+- **`tests/test_plugin.cpp`:** o plugin inteiro em tempo real, com prints das janelas.
+- **`.github/workflows/build-mac.yml`:** compila em um Mac do GitHub (Universal), valida com `auval -strict`, gera o `.pkg` e o instala para validar de novo. Publica a Release quando o commit pede (`[release]`) ou com uma tag `v*`.
+- **`build_mac.sh`:** compila no próprio Mac. Precisa das Command Line Tools e do CMake.
+
+Veja também: [PFL Solo](https://github.com/tiadbelemitapevi/pfl-solo), o PFL da mesa de som no Logic.
+
+Feito com [JUCE](https://juce.com).

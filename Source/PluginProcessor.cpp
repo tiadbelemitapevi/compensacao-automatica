@@ -95,6 +95,7 @@ void AlAudioProcessor::publishToSlot()
 
     s.delay.store (getDelay());
     s.autoOn.store (getAuto() ? 1 : 0);
+    if (s.sampleRate.load() <= 0 && isPrepared) s.sampleRate.store (currentSampleRate.load());
     s.fxLatency.store ((int) std::lround (fxLatParam->load()));
     s.fxMeasure.store (fxMeasureParam->load() > 0.5f ? 1 : 0);
 
@@ -192,6 +193,8 @@ void AlAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     ignoreUnused (samplesPerBlock);
     currentSampleRate.store (sampleRate);
     engine.prepare (sampleRate);
+    isPrepared = true;
+    if (slot >= 0) reg.slots[slot].sampleRate.store (sampleRate);
     lastRenderSampleTime = -1.0;
     lastRenderN = 0;
 }
