@@ -53,6 +53,28 @@ namespace alui
         t.setColour (ToggleButton::tickDisabledColourId, dimText);
     }
 
+    // Botões -1/+1: ajuste fino de uma amostra, só com o mouse.
+    static void styleNudge (TextButton& b, const String& id)
+    {
+        b.setComponentID (id);
+        b.setColour (TextButton::buttonColourId, panel);
+        b.setColour (TextButton::textColourOffId, text);
+        b.setColour (TextButton::textColourOnId, text);
+        b.setTooltip (u ("Ajuste fino: uma amostra"));
+    }
+
+    static void nudge (RangedAudioParameter* p, int delta)
+    {
+        if (p == nullptr) return;
+        const auto& range = p->getNormalisableRange();
+        const int current = roundToInt (p->convertFrom0to1 (p->getValue()));
+        const int next = jlimit ((int) range.start, (int) range.end, current + delta);
+        if (next == current) return;
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) next));
+        p->endChangeGesture();
+    }
+
     static void styleButton (TextButton& b, Colour bg)
     {
         b.setColour (TextButton::buttonColourId, bg);
@@ -132,6 +154,13 @@ DelayPanel::DelayPanel (AlAudioProcessor& p, bool isReturnEnd) : proc (p), retEn
     delaySlider.setTextValueSuffix ("");
     addAndMakeVisible (delaySlider);
 
+    alui::styleNudge (delayMinus, "delayMinus");
+    alui::styleNudge (delayPlus, "delayPlus");
+    delayMinus.onClick = [this] { alui::nudge (proc.apvts.getParameter ("delay"), -1); };
+    delayPlus.onClick  = [this] { alui::nudge (proc.apvts.getParameter ("delay"), +1); };
+    addAndMakeVisible (delayMinus);
+    addAndMakeVisible (delayPlus);
+
     if (retEnd)
     {
         alui::style (fxLabel, 13.0f, alui::dimText);
@@ -141,6 +170,13 @@ DelayPanel::DelayPanel (AlAudioProcessor& p, bool isReturnEnd) : proc (p), retEn
         alui::styleSlider (fxSlider);
         fxAtt = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "fxLat", fxSlider);
         addAndMakeVisible (fxSlider);
+
+        alui::styleNudge (fxMinus, "fxMinus");
+        alui::styleNudge (fxPlus, "fxPlus");
+        fxMinus.onClick = [this] { alui::nudge (proc.apvts.getParameter ("fxLat"), -1); };
+        fxPlus.onClick  = [this] { alui::nudge (proc.apvts.getParameter ("fxLat"), +1); };
+        addAndMakeVisible (fxMinus);
+        addAndMakeVisible (fxPlus);
 
         alui::styleToggle (fxMeasureToggle);
         fxMeasureToggle.setButtonText (alui::u ("Medir sozinho (compressão/saturação paralela; NÃO use em reverb ou delay)"));
@@ -182,13 +218,27 @@ void DelayPanel::resized()
     autoToggle.setBounds (r.removeFromTop (24));
     r.removeFromTop (6);
     delayLabel.setBounds (r.removeFromTop (18));
-    delaySlider.setBounds (r.removeFromTop (26));
+    {
+        auto row = r.removeFromTop (26);
+        delayPlus.setBounds (row.removeFromRight (40));
+        row.removeFromRight (4);
+        delayMinus.setBounds (row.removeFromRight (40));
+        row.removeFromRight (6);
+        delaySlider.setBounds (row);
+    }
 
     if (retEnd)
     {
         r.removeFromTop (8);
         fxLabel.setBounds (r.removeFromTop (18));
-        fxSlider.setBounds (r.removeFromTop (26));
+        {
+            auto row = r.removeFromTop (26);
+            fxPlus.setBounds (row.removeFromRight (40));
+            row.removeFromRight (4);
+            fxMinus.setBounds (row.removeFromRight (40));
+            row.removeFromRight (6);
+            fxSlider.setBounds (row);
+        }
         fxMeasureToggle.setBounds (r.removeFromTop (24));
         r.removeFromTop (4);
         pairLabel.setBounds (r.removeFromTop (20));
@@ -248,6 +298,8 @@ void DelayPanel::refresh()
             pairLabel.setColour (Label::textColourId, alui::warn);
         }
         fxSlider.setEnabled (! fxMeasureToggle.getToggleState());
+        fxMinus.setEnabled (fxSlider.isEnabled());
+        fxPlus.setEnabled (fxSlider.isEnabled());
     }
 }
 

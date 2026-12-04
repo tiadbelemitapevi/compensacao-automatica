@@ -4,7 +4,7 @@ cmake_minimum_required (VERSION 3.22)
 set (CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set (CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project (CompensacaoAutomatica VERSION 1.0.1 LANGUAGES C CXX)
+project (CompensacaoAutomatica VERSION 1.0.2 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 17)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)

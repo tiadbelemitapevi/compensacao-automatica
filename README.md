@@ -129,7 +129,7 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 - **Medir e ajustar tudo:** pede confirmação antes de cortar o som.
 - **Desfazer a última medição:** volta todos os atrasos para como estavam antes.
 - **Resumo:** o alvo (o caminho mais lento, em amostras e ms), qual canal é, e a sincronia usada ("exata, ao vivo" ou "exata, relógio do Logic").
-- **Alvo guardado:** o alvo da última medição fica salvo. Se algum canal não puder ser medido (mudo, fader em −∞), o alvo **não diminui**: assim os canais não medidos, que ficam com o atraso de antes, continuam alinhados com os outros. Quando todos os canais são medidos, o alvo pode diminuir (menos latência). Dá para digitar o valor à mão; no template da igreja ele começa em 2476, o valor da planilha.
+- **Alvo guardado:** o alvo da última medição fica salvo. Se algum canal não puder ser medido (mudo, fader em −∞), o alvo **não diminui**: assim os canais não medidos, que ficam com o atraso de antes, continuam alinhados com os outros. Quando todos os canais são medidos, o alvo pode diminuir (menos latência). Dá para digitar o valor à mão; no template da igreja ele começa em 2477, o maior caminho (o mesmo valor que já estava nos Sample Delay dos PCs).
 - **Lista:** cada plugin do projeto, com o atraso atual, o caminho medido e a situação. Verde = ajustado; amarelo = ajustado com algum aviso; vermelho = não deu para medir.
 
 ### Canal
@@ -138,7 +138,7 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 
 - **Atraso:** o atraso atual, em amostras e em ms.
 - **Ajuste automático:** ligado (padrão), a medição define o atraso. Desligado, o canal mantém o atraso que você puser à mão, e a medição leva esse valor em conta.
-- **Atraso (amostras):** para ajustar à mão.
+- **Atraso (amostras):** para ajustar à mão: digite o valor na caixa ou use os botões **−1 / +1** para o ajuste fino (uma amostra por clique). No retorno, a latência do efeito tem os mesmos botões.
 - **Última medição:** o caminho até a Referência e o caminho mais lento.
 
 ### Retorno: fim e Retorno: início

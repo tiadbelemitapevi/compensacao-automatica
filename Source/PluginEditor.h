@@ -40,6 +40,7 @@ private:
     juce::TextEditor nameEditor;
     juce::ToggleButton autoToggle, fxMeasureToggle;
     juce::Slider delaySlider, fxSlider;
+    juce::TextButton delayMinus { "-1" }, delayPlus { "+1" }, fxMinus { "-1" }, fxPlus { "+1" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoAtt, fxMeasureAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> delayAtt, fxAtt;
 };

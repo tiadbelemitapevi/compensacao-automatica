@@ -41,6 +41,14 @@ static void setParam (AlAudioProcessor& p, const String& id, float plain)
         prm->setValueNotifyingHost (prm->convertTo0to1 (plain));
 }
 
+static Component* findById (Component& c, const String& id)
+{
+    if (c.getComponentID() == id) return &c;
+    for (auto* ch : c.getChildren())
+        if (auto* f = findById (*ch, id)) return f;
+    return nullptr;
+}
+
 static void snapshot (AudioProcessorEditor& ed, const File& out)
 {
     auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
@@ -196,6 +204,34 @@ int main (int argc, char** argv)
     refEd.reset();
     { std::unique_ptr<AudioProcessorEditor> e (chA->createEditor()); runFor (0.4); snapshot (*e, outDir.getChildFile ("tela-canal.png")); }
     { std::unique_ptr<AudioProcessorEditor> e (rFim->createEditor()); runFor (0.4); snapshot (*e, outDir.getChildFile ("tela-retorno-fim.png")); }
+
+    // Ajuste fino -1/+1 (só mouse): mexe exatamente uma amostra.
+    {
+        std::unique_ptr<AudioProcessorEditor> e (chA->createEditor()); runFor (0.2);
+        const int before = chA->getDelay();
+        auto* plus  = dynamic_cast<Button*> (findById (*e, "delayPlus"));
+        auto* minus = dynamic_cast<Button*> (findById (*e, "delayMinus"));
+        CHECK (plus != nullptr && minus != nullptr, "botões -1/+1 do atraso");
+        if (plus != nullptr && minus != nullptr)
+        {
+            plus->triggerClick(); plus->triggerClick(); runFor (0.2);
+            CHECK (chA->getDelay() == before + 2, "+1 +1: esperado " << before + 2 << ", ficou " << chA->getDelay());
+            minus->triggerClick(); runFor (0.2);
+            CHECK (chA->getDelay() == before + 1, "-1: esperado " << before + 1 << ", ficou " << chA->getDelay());
+            minus->triggerClick(); runFor (0.2);
+            CHECK (chA->getDelay() == before, "volta ao valor medido");
+        }
+        std::unique_ptr<AudioProcessorEditor> f (rFim->createEditor()); runFor (0.2);
+        auto* fxp = dynamic_cast<Button*> (findById (*f, "fxPlus"));
+        CHECK (fxp != nullptr, "botão +1 da latência do efeito");
+        if (fxp != nullptr && fxp->isEnabled())
+        {
+            const float b = rFim->apvts.getRawParameterValue ("fxLat")->load();
+            fxp->triggerClick(); runFor (0.2);
+            CHECK ((int) rFim->apvts.getRawParameterValue ("fxLat")->load() == (int) b + 1, "fxLat +1");
+            if (auto* fxm = dynamic_cast<Button*> (findById (*f, "fxMinus"))) { fxm->triggerClick(); runFor (0.2); }
+        }
+    }
     { std::unique_ptr<AudioProcessorEditor> e (rIn->createEditor()); runFor (0.4); snapshot (*e, outDir.getChildFile ("tela-retorno-inicio.png")); }
 
     // Desfazer.
