@@ -1,0 +1,108 @@
+name: Compilar Compensação Automática (Mac)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar JUCE 8.0.4 (com o patch do carimbo de tempo do AU)
+        run: |
+          git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git ../JUCE
+          python3 ci/patch_juce.py ../JUCE
+
+      - name: Teste do núcleo (simulação do Logic)
+        run: |
+          clang++ -std=c++17 -O2 -Wall -Wextra -pthread -o test_core tests/test_core.cpp
+          ./test_core | tail -5
+
+      - name: Compilar (Universal)
+        run: |
+          cmake -B build-mac -DCMAKE_BUILD_TYPE=Release -DJUCE_DIR="$PWD/../JUCE"
+          cmake --build build-mac --config Release -j 3
+
+      - name: Assinar (ad-hoc), instalar e validar com auval
+        run: |
+          COMPONENT="$(find build-mac -name 'Compensacao Automatica.component' -type d | head -1)"
+          echo "COMPONENT=$COMPONENT" >> "$GITHUB_ENV"
+          codesign --force --deep -s - "$COMPONENT"
+          codesign --verify --deep --strict --verbose=2 "$COMPONENT"
+          lipo -info "$COMPONENT/Contents/MacOS/Compensacao Automatica"
+          plutil -p "$COMPONENT/Contents/Info.plist" | grep -A8 AudioComponents
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$COMPONENT" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -a | grep -i keneth || true
+          auval -strict -v aufx Kcmp Knth | tee auval.log
+          grep -q "AU VALIDATION SUCCEEDED" auval.log
+          mkdir -p dist
+          ditto -c -k --keepParent "$COMPONENT" "dist/Compensacao-Automatica-component.zip"
+          cp auval.log dist/
+
+      - name: Gerar o instalador (.pkg)
+        run: |
+          VERSION="$(sed -nE 's/^project \(CompensacaoAutomatica VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          rm -rf pkgroot build-pkg && mkdir -p "pkgroot/Library/Audio/Plug-Ins/Components" build-pkg
+          ditto "$COMPONENT" "pkgroot/Library/Audio/Plug-Ins/Components/Compensacao Automatica.component"
+          # Não deixar o instalador "mudar de lugar" o plugin se achar outra cópia.
+          pkgbuild --analyze --root pkgroot build-pkg/components.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO build-pkg/components.plist
+          pkgbuild --root pkgroot --component-plist build-pkg/components.plist \
+                   --identifier com.keneth.compensacaoautomatica.component --version "$VERSION" \
+                   --scripts installer/scripts --install-location / \
+                   build-pkg/CompensacaoAutomatica-component.pkg
+          sed "s/__VERSION__/$VERSION/" installer/distribution.xml > build-pkg/distribution.xml
+          productbuild --distribution build-pkg/distribution.xml --resources installer/resources \
+                       --package-path build-pkg "dist/Compensacao-Automatica-$VERSION.pkg"
+          pkgutil --payload-files "dist/Compensacao-Automatica-$VERSION.pkg" | head -20
+          # Teste: instala o .pkg neste Mac e valida de novo.
+          sudo installer -pkg "dist/Compensacao-Automatica-$VERSION.pkg" -target /
+          ls -la "/Library/Audio/Plug-Ins/Components/Compensacao Automatica.component/Contents/MacOS/"
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aufx Kcmp Knth | grep "AU VALIDATION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compensacao-automatica-mac
+          path: dist/
+
+      # Também publica o resultado no branch "build" (para baixar via git).
+      - name: Publicar no branch build
+        run: |
+          mkdir -p /tmp/out && cp dist/* /tmp/out/
+          cd /tmp/out
+          git init -q -b build
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .
+          git commit -qm "Build de ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" build
+
+      - name: Publicar Release (quando a versão ainda não tem uma)
+        # Só publica quando o commit pede ([release]) ou com uma tag v*.
+        if: (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')) || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "A Release $TAG já existe; nada a fazer (mude a versão no CMakeLists.txt para publicar outra)."
+          else
+            gh release create "$TAG" "dist/Compensacao-Automatica-$VERSION.pkg" \
+               --repo "${{ github.repository }}" \
+               --target "$GITHUB_SHA" \
+               --title "Compensação Automática $VERSION" \
+               --notes-file installer/release-notes.md
+          fi

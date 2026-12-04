@@ -1,0 +1,5 @@
+#!/bin/bash
+# Remove a versão anterior antes de copiar a nova. Arquivos novos (e não
+# sobrescritos) evitam que o macOS use a assinatura guardada do binário antigo.
+rm -rf "/Library/Audio/Plug-Ins/Components/Compensacao Automatica.component"
+exit 0
