@@ -88,8 +88,9 @@ Use **uma** Referência por projeto. Canais que não passam por ela (por exemplo
 
 1. Em cada canal, coloque o plugin no **1º insert**. Se ali havia um **Sample Delay** de alinhamento, troque pelo plugin.
 2. A função **Canal** já é a padrão.
+3. **Sample Delay de efeito** (Haas, dobra de estéreo, atraso proposital) fica **antes** da Compensação, no 1º insert, com a Compensação logo depois. Assim a medição não confunde esse atraso com latência.
 
-Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes**, e não no BAIXO-IN. Para esses auxes rodarem na medição, precisa estar chegando algum sinal do BAIXO-IN (o DI do baixo ligado já basta, mesmo sem tocar).
+Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes** como **Canal**. No BAIXO-IN vai mais uma Compensação, também como Canal, mas com **Ajuste automático desligado** e atraso **0**: ela não mexe no som e, na medição, manda pelos envios o chiado inaudível que mantém os três auxes rodando mesmo com o baixo em silêncio. Na lista, o próprio BAIXO-IN aparece como "não chegou", e isso é normal. A monitoração (**I**) do BAIXO-IN precisa estar ligada.
 
 ### Passo 4 — Retornos de efeito e buses paralelos
 
@@ -117,9 +118,10 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 |---|---|
 | **Referência** | **LIVE** (1º insert) |
 | **Canal** | todos os canais de entrada que tinham Sample Delay no topo (bateria, caixas, guitarra, violão, teclados, vozes, BACKs, orquestra, PCs, AVULSO) e os auxes **BAIXO-LO**, **BAIXO-HI** e **BAIXO-STR** |
+| **Canal, com Ajuste automático desligado e atraso 0** | **BAIXO-IN** (só para manter os auxes de baixo rodando na medição) |
 | **Retorno: início + fim** (Medir sozinho **desligado**) | REV-VOZ, SLAP-DELAY, PING-PONG, REV-LONG, PLATE-VOZ, EF-BANDA, PLATE-BANDA, EF-BAT, EF-B-PLATE, EF-BACK |
 | **Retorno: início + fim** (Medir sozinho **ligado**) | COMP, BAT-COMP |
-| **Nada** | BAIXO-IN (só manda envios), WESLEY (saída separada) e os buses/grupos: CAIXA-BUS, BAT-BUS, BAIXO-BUS, VOCAL-BUS, VOCAIS, AMB-ORQ, HARMONICS, BAT+BAIX, M-FXS, ORQUESTRA, MON |
+| **Nada** | WESLEY (saída separada) e os buses/grupos: CAIXA-BUS, BAT-BUS, BAIXO-BUS, VOCAL-BUS, VOCAIS, AMB-ORQ, HARMONICS, BAT+BAIX, M-FXS, ORQUESTRA, MON |
 
 ## As janelas
 
@@ -176,8 +178,11 @@ O Logic não estava processando aquele canal. Numa entrada, ligue a monitoraçã
 **Um canal com gerador não mede.**
 Plugins que **trocam** o som do canal por outro (um Test Oscillator, um Trigger em 100% amostra) não deixam o ruído de teste passar. Ajuste esse canal à mão, ou meça com o plugin em bypass.
 
-**"Chega por dois caminhos". O que é?**
-O teste desse canal chegou na Referência duas vezes, com tempos diferentes. Normalmente é um envio para um aux paralelo que está sem o par **Retorno: início/fim**.
+**"Dois caminhos: valeu o primeiro". O que é?**
+O teste desse canal chegou na Referência duas vezes, com tempos diferentes. O plugin usa o que chega **primeiro** (o som seco). No template isso acontece nos canais com **Haas** (um Sample Delay que atrasa um lado), e está certo. Se o canal não tem Haas, veja se algum envio vai para um aux paralelo sem o par **Retorno: início/fim**.
+
+**Canal com gate ou expansor não mede.**
+O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate (por exemplo, só graves), o gate pode não abrir e o teste não passa. No template é o caso do **BAIXO-LO**: o expansor (botão GATE) do bx_console fecha. O alvo guardado mantém o canal alinhado. Se quiser medir esse canal, meça com o baixo tocando (na passagem de som) ou com o gate em bypass só durante a medição.
 
 **Mede ao vivo ou na reprodução?**
 Os dois funcionam. O normal é medir **ao vivo**, com a monitoração ligada, que é como o template é usado.
@@ -221,6 +226,8 @@ Todos exatos na amostra, com sincronia "exata, ao vivo". O pre-delay do reverb f
 - A medição corta o som por alguns segundos: faça antes da transmissão.
 - Canais mudos ou com fader em −∞ não são medidos.
 - Plugins que trocam o som por outro (por exemplo, um Trigger em 100% amostra) podem impedir a medição daquele canal; nesse caso ajuste à mão.
+- Gates e expansores depois de um filtro forte podem não abrir com o ruído de teste (veja as perguntas frequentes).
+- Plugins que distorcem ou comprimem muito (overdrive, gate abrindo e fechando) deixam a medição daquele canal menos precisa: pode variar 1 a 2 ms de uma medição para outra.
 - A latência dos próprios reverbs e delays nos retornos não é medida (veja o passo 4).
 - Funciona dentro de um mesmo projeto do Logic aberto. O instalador não é assinado pela Apple, por isso o macOS pode pedir a liberação descrita na instalação.
 
