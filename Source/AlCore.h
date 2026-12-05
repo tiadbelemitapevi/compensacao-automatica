@@ -39,7 +39,7 @@ constexpr float kNoiseAmp = 0.25f;   // ruído uniforme: RMS ~ -17 dBFS
 constexpr float kKeepAlive = 1.6e-5f; // ~ -96 dBFS: na medição, nada fica em silêncio digital
                                       // (o Logic para de processar um aux quando não chega nada nele)
 
-enum Role : int { roleCanal = 0, roleRetInicio = 1, roleRetFim = 2, roleReferencia = 3 };
+enum Role : int { roleCanal = 0, roleRetInicio = 1, roleRetFim = 2, roleReferencia = 3, roleEnvios = 4 };
 enum Phase : int { phaseIdle = 0, phaseRunning = 1, phaseAnalyzing = 2, phaseApplying = 3 };
 enum Method : int { methodNone = 0, methodCycle = 1, methodClock = 2 };
 
@@ -67,7 +67,8 @@ enum Flags : int
     flagSpread     = 4,    // canais que alimentam o retorno têm caminhos secos diferentes
     flagFxMeasured = 8,    // latência do efeito medida (retorno paralelo)
     flagFxFailed   = 16,   // pediu para medir o efeito, mas não deu: usou o valor manual
-    flagFiltered   = 32    // caminho muito filtrado (só graves etc.): medido pela resposta do caminho
+    flagFiltered   = 32,   // caminho muito filtrado (só graves etc.): medido pela resposta do caminho
+    flagHaas       = 64    // dois caminhos, um em cada lado (Haas): valeu o lado que chega primeiro
 };
 
 inline int64_t nsFromSeconds (double s) { return (int64_t) std::llround (s * 1.0e9); }
@@ -87,15 +88,18 @@ struct BlockRec
 struct Capture
 {
     std::vector<float>    data;
+    std::vector<float>    left, right;   // só na Referência: os dois lados separados
     std::vector<BlockRec> blocks;
     int64_t written = 0;
     int     numBlocks = 0;
     int64_t localStart = 0;
     bool    started = false;
 
-    void reset (int64_t capacitySamples, int capacityBlocks)
+    void reset (int64_t capacitySamples, int capacityBlocks, bool sides = false)
     {
         data.assign ((size_t) std::max<int64_t> (0, capacitySamples), 0.0f);
+        left.assign (sides ? data.size() : 0, 0.0f);
+        right.assign (sides ? data.size() : 0, 0.0f);
         blocks.assign ((size_t) std::max (0, capacityBlocks), BlockRec {});
         written = 0; numBlocks = 0; localStart = 0; started = false;
     }
@@ -112,6 +116,7 @@ struct Slot
     std::atomic<int>      role { roleCanal };
     std::atomic<int64_t>  lastWallNs { 0 };
     std::atomic<double>   sampleRate { 0.0 };
+    std::atomic<int>      active { 1 };   // 0 depois de releaseResources (ex.: plugin removido)
     std::atomic<int>      blockSize { 0 };
 
     // Nome (escrito pelo dono, lido pelos outros). Trocas são raras.
@@ -196,6 +201,7 @@ struct Registry
                 s.resSeq.store (0);
                 s.resStatus.store (stNone);
                 s.lastWallNs.store (0);
+                s.active.store (1);
                 s.setName ("");
                 s.serial.fetch_add (1);
                 s.claimed.store (1);
@@ -236,6 +242,51 @@ struct Noise
     {
         x ^= x << 13; x ^= x >> 17; x ^= x << 5;
         return kNoiseAmp * ((float) ((double) x * (2.0 / 4294967296.0)) - 1.0f);
+    }
+};
+
+// Prateleira de graves do ruído de teste: +18 dB abaixo de ~250 Hz, para abrir gates de
+// canais de graves. A análise desfaz a prateleira antes de correlacionar (filtro inverso,
+// estável porque a prateleira é de fase mínima), então a precisão continua a do ruído branco.
+struct BassShelf
+{
+    float a = 0.0f;      // coeficiente do passa-baixa de um polo
+    float g1 = 0.0f;     // ganho da prateleira menos 1
+    void setup (double sr)
+    {
+        const double fc = 250.0, gainDb = 18.0;
+        a = (float) (1.0 - std::exp (-2.0 * 3.14159265358979 * fc / (sr > 0 ? sr : 48000.0)));
+        g1 = (float) (std::pow (10.0, gainDb / 20.0) - 1.0);
+    }
+};
+
+struct ShapedNoise
+{
+    Noise nz { 1 };
+    BassShelf sh;
+    float lp = 0.0f;
+    ShapedNoise() = default;
+    ShapedNoise (uint32_t seed, double sr) : nz (seed) { sh.setup (sr); }
+    float next()
+    {
+        const float x = nz.next();
+        lp += sh.a * (x - lp);
+        return x + sh.g1 * lp;
+    }
+};
+
+// Desfaz a prateleira: y = x + g1 * LP(x)  =>  x = y - g1 * LP(x), com LP(x) recursivo.
+struct BassShelfInverse
+{
+    BassShelf sh;
+    float lp = 0.0f;
+    explicit BassShelfInverse (double sr) { sh.setup (sr); }
+    float process (float y)
+    {
+        // x = (y - g1*(1-a)*lp) / (1 + g1*a);  depois lp += a*(x - lp)
+        const float x = (y - sh.g1 * (1.0f - sh.a) * lp) / (1.0f + sh.g1 * sh.a);
+        lp += sh.a * (x - lp);
+        return x;
     }
 };
 
@@ -363,10 +414,12 @@ private:
             const float k = numCh > 1 ? 0.5f : 1.0f;
             const int64_t cap = (int64_t) c.data.size();
 
+            const bool sides = numCh > 1 && c.left.size() == c.data.size() && c.right.size() == c.data.size();
             for (int i = 0; i < n && c.written < cap; ++i)
             {
                 float v = io[0][i];
                 if (numCh > 1) v += io[1][i];
+                if (sides) { c.left[(size_t) c.written] = io[0][i]; c.right[(size_t) c.written] = io[1][i]; }
                 c.data[(size_t) c.written++] = v * k;
             }
         }
@@ -384,7 +437,7 @@ private:
         if (st == 0 && rec.wall >= s.injWall.load())
         {
             s.injRec = rec;
-            noise = Noise (s.injSeed.load());
+            noise = ShapedNoise (s.injSeed.load(), sampleRate);
             injPos = 0;
             injLen = s.injLen.load();
             s.injState.store (1, std::memory_order_release);
@@ -447,7 +500,7 @@ private:
     int wpos = 0, curDelay = -1, newDelay = 0, fadeLeft = 0;
     float muteGain = 1.0f;
     int64_t local = 0;
-    Noise noise { 1 };
+    ShapedNoise noise;
     Noise keepAlive { 0x2468ace1u };
     int injPos = 0, injLen = 0;
 };
@@ -517,6 +570,8 @@ struct Hit
     bool  twoPaths = false;
     int   secondLag = 0;
     float secondRel = 0.0f;
+    float secondNcc = 0.0f;
+    float secondAmp = 0.0f;
     bool  filtered = false;      // achado pelo plano B (caminho muito filtrado)
     bool  interrupted = false;   // o detector ficou sem processar no meio
 };
@@ -524,8 +579,8 @@ struct Hit
 class Correlator
 {
 public:
-    Correlator (const std::vector<float>& sequence, int pre, int post)
-        : M ((int) sequence.size()), pre (pre), post (post),
+    Correlator (const std::vector<float>& sequence, int pre, int post, double sampleRate)
+        : M ((int) sequence.size()), pre (pre), post (post), sr (sampleRate),
           fft (nextPow2 (pre + post + (int) sequence.size())), S ((size_t) fft.size())
     {
         std::vector<std::complex<double>> a ((size_t) fft.size(), 0.0);
@@ -535,18 +590,36 @@ public:
     }
 
     // base: posição na gravação onde o ruído chegaria com atraso zero.
-    Hit run (const Capture& cap, int64_t base) const
+    // Copia um trecho da gravação desfazendo a prateleira de graves do ruído de teste.
+    // side: 0 soma, 1 esquerdo, 2 direito.
+    void fill (const Capture& cap, int side, int64_t from, int count, std::vector<double>& out) const
+    {
+        const auto& src = side == 1 ? cap.left : side == 2 ? cap.right : cap.data;
+        out.assign ((size_t) count, 0.0);
+        BassShelfInverse inv (sr);
+        const int warm = 4096;
+        for (int t = -warm; t < count; ++t)
+        {
+            const int64_t idx = from + t;
+            const float v = (idx >= 0 && idx < cap.written && idx < (int64_t) src.size()) ? src[(size_t) idx] : 0.0f;
+            const float x = inv.process (v);
+            if (t >= 0) out[(size_t) t] = x;
+        }
+    }
+
+    Hit run (const Capture& cap, int64_t base, int side = 0) const
     {
         Hit h;
         const int W = pre + post + M;
         const int N = fft.size();
         std::vector<std::complex<double>> y ((size_t) N, 0.0);
         std::vector<double> prefix ((size_t) W + 1, 0.0);
+        std::vector<double> win;
+        fill (cap, side, base - pre, W, win);
 
         for (int t = 0; t < W; ++t)
         {
-            const int64_t idx = base - pre + t;
-            const double v = (idx >= 0 && idx < cap.written) ? (double) cap.data[(size_t) idx] : 0.0;
+            const double v = win[(size_t) t];
             y[(size_t) t] = v;
             prefix[(size_t) t + 1] = prefix[(size_t) t] + v * v;
         }
@@ -597,22 +670,13 @@ public:
 
             if (second >= 0 && secondAbs >= 0.4f * bestAbs && secondAbs / median >= 10.0f)
             {
+                // O mais forte fica como principal; quem decide qual vale é a análise
+                // (Haas: lado que chega primeiro; paralelo sem par: o mais forte).
                 h.twoPaths = true;
-                if (second < best)
-                {
-                    // Dois caminhos: vale o que chega primeiro (o seco). O outro costuma ser
-                    // um atraso de efeito (Haas) ou um aux sem par, e fica como está.
-                    h.secondLag = best - pre;
-                    h.secondRel = bestAbs / secondAbs;
-                    h.lag = second - pre;
-                    h.ncc = ncc[(size_t) second];
-                    h.amp = (float) (y[(size_t) second].real() / es);
-                }
-                else
-                {
-                    h.secondLag = second - pre;
-                    h.secondRel = secondAbs / bestAbs;
-                }
+                h.secondLag = second - pre;
+                h.secondRel = secondAbs / bestAbs;
+                h.secondNcc = ncc[(size_t) second];
+                h.secondAmp = (float) (y[(size_t) second].real() / es);
             }
             return h;
         }
@@ -632,11 +696,7 @@ public:
             // sujeira espalhada.
             const int keep = std::min (W, pre + 2 * M);
             std::vector<std::complex<double>> g ((size_t) N, 0.0);
-            for (int t = 0; t < keep; ++t)
-            {
-                const int64_t idx = base - pre + t;
-                g[(size_t) t] = (idx >= 0 && idx < cap.written) ? (double) cap.data[(size_t) idx] : 0.0;
-            }
+            for (int t = 0; t < keep; ++t) g[(size_t) t] = win[(size_t) t];
             fft.transform (g, false);
             for (int i = 0; i < N; ++i)
                 g[(size_t) i] *= S[(size_t) i] / (std::norm (S[(size_t) i]) + eps);
@@ -680,6 +740,7 @@ public:
 
 private:
     int M, pre, post;
+    double sr = 48000.0;
     FFT fft;
     double es = 0.0;
     std::vector<std::complex<double>> S;
@@ -946,13 +1007,52 @@ inline MeasResult analyze (const MeasInput& in)
         int64_t base = 0;
         if (! mapInjection (inj.injRec, det.cap, out.method, in.sampleRate, base)) return {};
         if (! corr[(size_t) injP])
-            corr[(size_t) injP] = std::make_unique<Correlator> (makeSequence (inj.seed, inj.injLen), T.pre, T.post);
+            corr[(size_t) injP] = std::make_unique<Correlator> (makeSequence (inj.seed, inj.injLen), T.pre, T.post, in.sampleRate);
         Hit h = corr[(size_t) injP]->run (det.cap, base);
         if (h.ok && ! captureContinuous (det.cap, out.method, in.sampleRate, base - T.pre, (int64_t) T.pre + T.post + inj.injLen))
         {
             h.ok = false;
             h.interrupted = true;
         }
+        return h;
+    };
+
+    // Dois caminhos até a Referência. Se cada lado (esquerdo/direito) tem um caminho só, e
+    // eles chegam em tempos diferentes, é um Haas no canal: vale o lado que chega primeiro
+    // (o seco). Se os dois caminhos aparecem no mesmo lado, é um caminho paralelo de verdade
+    // (aux sem o par de Retorno): vale o mais forte e o canal fica avisado.
+    auto chooseTwoPaths = [&] (int injP, Hit h, int& flags) -> Hit
+    {
+        const auto& inj = in.parts[(size_t) injP];
+        const auto& det = in.parts[(size_t) in.refIndex];
+        const bool hasSides = det.cap.left.size() == det.cap.data.size() && ! det.cap.left.empty();
+        auto useSecond = [&h]
+        {
+            const int l = h.lag; const float n = h.ncc, a = h.amp;
+            h.lag = h.secondLag; h.ncc = h.secondNcc; h.amp = h.secondAmp;
+            h.secondLag = l; h.secondNcc = n; h.secondAmp = a;
+        };
+
+        if (hasSides && corr[(size_t) injP])
+        {
+            int64_t base = 0;
+            if (mapInjection (inj.injRec, det.cap, out.method, in.sampleRate, base))
+            {
+                const Hit hl = corr[(size_t) injP]->run (det.cap, base, 1);
+                const Hit hr = corr[(size_t) injP]->run (det.cap, base, 2);
+                const bool sideL = hl.ok && ! hl.twoPaths, sideR = hr.ok && ! hr.twoPaths;
+                if (sideL && sideR && std::abs (hl.lag - hr.lag) > 48)
+                {
+                    flags |= flagHaas;
+                    if (h.secondLag < h.lag) useSecond();
+                    return h;
+                }
+            }
+        }
+
+        // Sem os lados (Referência mono) ou paralelo de verdade.
+        if (! hasSides && h.secondRel >= 0.7f && h.secondLag < h.lag)
+            useSecond();   // níveis parecidos: provavelmente Haas, vale o primeiro
         return h;
     };
 
@@ -971,7 +1071,8 @@ inline MeasResult analyze (const MeasInput& in)
 
         if (p.injState != 2) { r.status = stNotProcessed; continue; }
 
-        const Hit h = hitOf ((int) i, in.refIndex);
+        Hit h = hitOf ((int) i, in.refIndex);
+        if (h.ok && h.twoPaths) h = chooseTwoPaths ((int) i, h, r.flags);
         pathHit[i] = h;
         if (! h.ok) { r.status = h.interrupted ? stInterrupted : stNotDetected; continue; }
 
@@ -1000,7 +1101,7 @@ inline MeasResult analyze (const MeasInput& in)
     // senão eles ficam desalinhados quando voltarem a tocar.
     int notMeasured = 0;
     for (size_t i = 0; i < in.parts.size(); ++i)
-        if (in.parts[i].role == roleCanal && in.parts[i].autoOn && ! pathHit[i].ok) ++notMeasured;
+        if (in.parts[i].role == roleCanal && ! pathHit[i].ok) ++notMeasured;   // automáticos e manuais
 
     out.measuredMax = reference;
     out.notMeasured = notMeasured;
@@ -1151,6 +1252,8 @@ public:
             const int role = s.role.load();
             if (role == roleReferencia && isSlotLive (s, nowNs)) ++numRefs;
             if (role == roleReferencia && i != selfSlot) continue;
+            if (role == roleEnvios) continue;                 // só mantém auxes rodando: não é medido
+            if (s.active.load() == 0 && i != selfSlot) continue;   // plugin desativado (removido, guardado no desfazer)
 
             Participant p;
             p.slot = i;
@@ -1218,7 +1321,7 @@ public:
             s.capOn.store (0);
             if (p.injState < 0) continue;
 
-            if (p.detector) s.cap.reset (capSamples, capBlocks);
+            if (p.detector) s.cap.reset (capSamples, capBlocks, p.role == roleReferencia);
             if (p.injIndex >= 0)
             {
                 p.seed = 0x9E3779B9u * (uint32_t) (p.injIndex + 1) ^ (id * 0x85EBCA6Bu) ^ 0x5bd1e995u;
@@ -1455,6 +1558,7 @@ inline const char* roleName (int role)
         case roleRetInicio:  return "Retorno: início";
         case roleRetFim:     return "Retorno: fim";
         case roleReferencia: return "Referência";
+        case roleEnvios:     return "Envios";
         default:             return "";
     }
 }

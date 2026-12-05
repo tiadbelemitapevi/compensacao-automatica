@@ -49,13 +49,14 @@ private:
 class InicioPanel final : public juce::Component
 {
 public:
-    explicit InicioPanel (AlAudioProcessor&);
+    explicit InicioPanel (AlAudioProcessor&, bool enviosMode = false);
     void paint (juce::Graphics&) override;
     void resized() override;
     void refresh();
 
 private:
     AlAudioProcessor& proc;
+    const bool envios;
     juce::Label nameLabel, pairLabel, hintLabel;
     juce::TextEditor nameEditor;
 };

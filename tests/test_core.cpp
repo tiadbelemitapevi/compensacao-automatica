@@ -28,7 +28,8 @@ struct DelayLine
 
 struct Insert
 {
-    enum Kind { Eng, Lat, Reverb, Echo, Lpf, Haas } kind;
+    enum Kind { Eng, Lat, Reverb, Echo, Lpf, Haas, Gate } kind;
+    float gEnv = 0.0f, gGain = 1.0f, gThr = 0.0f; double gOpen = 0, gTotal = 0;
     // passa-baixa (2 biquads por canal)
     double bq[2][2][5] {}; double st[2][2][2] {};
     int role = 0;
@@ -141,6 +142,13 @@ struct Sim
         at (node).ins.push_back (std::move (in));
     }
 
+    // Gate/expansor simples (como o do bx_console): abaixo do limiar, -20 dB.
+    void gate (const std::string& node, float thresholdDb)
+    {
+        Insert in; in.kind = Insert::Gate; in.gThr = std::pow (10.0f, thresholdDb / 20.0f);
+        at (node).ins.push_back (std::move (in));
+    }
+
     // Sample Delay de efeito (Haas): atrasa só o lado direito.
     void haas (const std::string& node, int samples)
     {
@@ -222,6 +230,21 @@ struct Sim
                                 io[ch][i] = (float) x;
                             }
                         break;
+                    case Insert::Gate:
+                    {
+                        const float att = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
+                        const float rel = 1.0f - std::exp (-1.0f / (0.050f * (float) sr));
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const float x = 0.5f * (std::abs (io[0][i]) + std::abs (io[1][i]));
+                            in.gEnv += (x > in.gEnv ? att : rel) * (x - in.gEnv);
+                            const float target = in.gEnv * 1.41f >= in.gThr ? 1.0f : 0.01f;   // ~RMS; fechado: -40 dB
+                            in.gGain += 0.01f * (target - in.gGain);
+                            io[0][i] *= in.gGain; io[1][i] *= in.gGain;
+                            in.gTotal += 1; if (target > 0.5f) in.gOpen += 1;
+                        }
+                        break;
+                    }
                     case Insert::Haas:
                         for (int i = 0; i < n; ++i) io[1][i] = in.dl[0].tick (io[1][i]);
                         break;
@@ -573,12 +596,9 @@ int main()
         Sim sim; buildTemplate (sim); sim.silentInputs = true;
         sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
         {   // insere no 1º insert do BAIXO-IN
-            sim.eng ("BAIXO-IN", roleCanal);
+            sim.eng ("BAIXO-IN", roleEnvios);
             auto& ins = sim.at ("BAIXO-IN").ins;
             std::rotate (ins.begin(), ins.end() - 1, ins.end());
-            auto* e = sim.findEng ("BAIXO-IN", roleCanal);
-            e->param = 0;
-            registry().slots[e->slot].autoOn.store (0);
         }
         Controller ctrl (registry());
         std::string err; MeasResult sum;
@@ -589,13 +609,13 @@ int main()
         const auto* in = rowOf (rows, "BAIXO-IN", roleCanal);
         CHECK (lo && lo->res.status == stOk && lo->res.path == 2476, "baixo com chiado: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1));
         CHECK (hi && hi->res.status == stOk && hi->res.path == 204, "baixo com chiado: BAIXO-HI " << (hi ? statusText (hi->res.status) : "?") << " caminho " << (hi ? hi->res.path : -1));
-        CHECK (in && in->res.status == stNotDetected, "baixo com chiado: BAIXO-IN deveria ser 'não chegou', veio " << (in ? statusText (in->res.status) : "?"));
+        CHECK (in == nullptr, "baixo com chiado: a trilha de Envios não deveria entrar na lista");
         CHECK (sum.reference == 2476 && sum.referenceName == "BAIXO-LO" && ! sum.usedHold && sum.notMeasured == 0,
                "baixo com chiado: referência " << sum.reference << " (" << sum.referenceName << ") não medidos " << sum.notMeasured);
-        CHECK (sim.delayOf ("BAIXO-LO", roleCanal) == 0 && sim.delayOf ("BAIXO-HI", roleCanal) == 2476 - 204 && sim.delayOf ("BAIXO-IN", roleCanal) == 0,
-               "baixo com chiado: atrasos LO " << sim.delayOf ("BAIXO-LO", roleCanal) << " HI " << sim.delayOf ("BAIXO-HI", roleCanal) << " IN " << sim.delayOf ("BAIXO-IN", roleCanal));
+        CHECK (sim.delayOf ("BAIXO-LO", roleCanal) == 0 && sim.delayOf ("BAIXO-HI", roleCanal) == 2476 - 204,
+               "baixo com chiado: atrasos LO " << sim.delayOf ("BAIXO-LO", roleCanal) << " HI " << sim.delayOf ("BAIXO-HI", roleCanal));
         CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("EF-BAT", roleRetFim) == 193, "baixo com chiado: os outros");
-        std::cout << "-- baixo com chiado: referência " << sum.reference << " (" << sum.referenceName << "), BAIXO-IN: " << (in ? statusText (in->res.status) : "?") << std::endl;
+        std::cout << "-- baixo com chiado (Envios no BAIXO-IN): referência " << sum.reference << " (" << sum.referenceName << ")" << std::endl;
         sim.releaseAll();
     }
 
@@ -653,9 +673,78 @@ int main()
         auto rows = measure (sim, ctrl, err, sum);
         const auto* g = rowOf (rows, "GUITARRA", roleCanal);
         std::cout << "-- Haas: GUITARRA caminho " << (g ? g->res.path : -1) << " segundo " << (g ? g->res.secondLag : -1) << std::endl;
-        CHECK (g && g->res.status == stOk && g->res.path == 44 && (g->res.flags & flagTwoPaths) != 0,
+        CHECK (g && g->res.status == stOk && g->res.path == 44 && (g->res.flags & flagTwoPaths) != 0 && (g->res.flags & flagHaas) != 0,
                "Haas: GUITARRA deveria medir o seco (44), veio " << (g ? g->res.path : -1));
         CHECK (sum.reference == 2476 && sim.delayOf ("GUITARRA", roleCanal) == 2476 - 44, "Haas: atraso GUITARRA " << sim.delayOf ("GUITARRA", roleCanal));
+        sim.releaseAll();
+    }
+
+    // 3l) Gate depois de um passa-baixa forte (BAIXO-LO do template: F6 em 278 Hz e o
+    //     expansor do bx_console). O ruído branco não abriria o gate; com a prateleira de
+    //     graves do ruído de teste ele abre e o canal é medido.
+    {
+        Sim sim; buildTemplate (sim); sim.silentInputs = true;   // baixo em silêncio (com o baixo tocando o gate já abre)
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        {
+            sim.eng ("BAIXO-IN", roleEnvios);
+            sim.lpf ("BAIXO-LO", 278.0); sim.gate ("BAIXO-LO", -28.0f);
+            auto& ins = sim.at ("BAIXO-LO").ins;
+            std::rotate (ins.begin() + 1, ins.end() - 2, ins.end());
+        }
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 2476);
+        const auto* lo = rowOf (rows, "BAIXO-LO", roleCanal);
+        double open = 0, total = 0;
+        for (auto& in : sim.at ("BAIXO-LO").ins) if (in.kind == Insert::Gate) { open = in.gOpen; total = in.gTotal; }
+        std::cout << "-- gate: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1)
+                  << ", gate aberto " << (int) (100.0 * open / std::max (1.0, total)) << "% do tempo" << std::endl;
+        CHECK (lo && lo->res.status == stOk && lo->res.path >= 2476 && lo->res.path <= 2476 + 150,
+               "gate: BAIXO-LO deveria medir perto de 2476, veio " << (lo ? lo->res.path : -1));
+        sim.releaseAll();
+    }
+
+    // 3m) Aux paralelo SEM o par de Retorno, mais rápido que o seco: os dois caminhos
+    //     aparecem nos dois lados, então não é Haas. Vale o mais forte (o seco) e avisa.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777);
+        sim.add ("PAR-SEM", false);
+        // o nó novo precisa ser processado antes do LIVE: move para antes dele
+        {
+            auto nd = std::move (sim.nodes.back()); sim.nodes.pop_back();
+            const int liveIdx = sim.idx.at ("LIVE");
+            sim.nodes.insert (sim.nodes.begin() + liveIdx, std::move (nd));
+            sim.idx.clear(); for (size_t k = 0; k < sim.nodes.size(); ++k) sim.idx[sim.nodes[k].name] = (int) k;
+            for (auto& n2 : sim.nodes) { if (n2.out >= liveIdx) n2.out++; for (auto& s2 : n2.sends) if (s2.first >= liveIdx) s2.first++; }
+        }
+        sim.route ("PAR-SEM", "LIVE");
+        sim.send ("BACK", "PAR-SEM", -6.0f);
+        sim.lat ("VOCAL-BUS", 300);   // seco mais lento: 160 + 300 + 44 = 504; paralelo: 160
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum);
+        const auto* b = rowOf (rows, "BACK", roleCanal);
+        std::cout << "-- paralelo sem par: BACK caminho " << (b ? b->res.path : -1) << " segundo " << (b ? b->res.secondLag : -1)
+                  << ((b && (b->res.flags & flagHaas)) ? " (Haas)" : "") << std::endl;
+        CHECK (b && b->res.status == stOk && b->res.path == 504 && (b->res.flags & flagTwoPaths) != 0 && (b->res.flags & flagHaas) == 0,
+               "paralelo sem par: BACK deveria medir o seco (504) e avisar, veio " << (b ? b->res.path : -1));
+        sim.releaseAll();
+    }
+
+    // 3n) Canal no MANUAL que fica sem medir (mudo): o alvo guardado também vale para ele.
+    {
+        Sim sim; buildTemplate (sim);
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        auto* lo = sim.findEng ("BAIXO-LO", roleCanal);
+        lo->param = 0;
+        registry().slots[lo->slot].autoOn.store (0);
+        sim.at ("BAIXO-LO").mute = true;
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        measure (sim, ctrl, err, sum, 2476);
+        std::cout << "-- manual sem medir: referência " << sum.reference << (sum.usedHold ? " (alvo guardado)" : "") << std::endl;
+        CHECK (sum.reference == 2476 && sum.usedHold && sum.notMeasured == 1, "manual sem medir: referência " << sum.reference << " não medidos " << sum.notMeasured);
+        CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("BAIXO-LO", roleCanal) == 0, "manual sem medir: atrasos");
         sim.releaseAll();
     }
 

@@ -19,7 +19,7 @@ AudioProcessorValueTreeState::ParameterLayout AlAudioProcessor::createLayout()
 
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "role", 1 }, String::fromUTF8 ("Função"),
                                                         StringArray { "Canal", String::fromUTF8 ("Retorno: início"),
-                                                                      "Retorno: fim", String::fromUTF8 ("Referência") },
+                                                                      "Retorno: fim", String::fromUTF8 ("Referência"), "Envios" },
                                                         0, AudioParameterChoiceAttributes().withAutomatable (false)));
 
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "delay", 1 }, "Atraso", 0, aln::kMaxDelay, 0,
@@ -77,7 +77,7 @@ AlAudioProcessor::~AlAudioProcessor()
 }
 
 //==============================================================================
-int AlAudioProcessor::getRole() const noexcept   { return jlimit (0, 3, (int) roleParam->load()); }
+int AlAudioProcessor::getRole() const noexcept   { return jlimit (0, 4, (int) roleParam->load()); }
 int AlAudioProcessor::getDelay() const noexcept  { return jlimit (0, aln::kMaxDelay, (int) std::lround (delayParam->load())); }
 bool AlAudioProcessor::getAuto() const noexcept  { return autoParam->load() > 0.5f; }
 int AlAudioProcessor::getRefHold() const noexcept { return jlimit (0, aln::kMaxDelay, (int) std::lround (refHoldParam->load())); }
@@ -214,13 +214,20 @@ AlAudioProcessor::LastResult AlAudioProcessor::getLastResult() const
 }
 
 //==============================================================================
+void AlAudioProcessor::releaseResources()
+{
+    // O Logic desativa o plugin quando ele é removido (e fica guardado para o desfazer)
+    // ou quando a trilha é desativada: aí ele não entra nas medições.
+    if (slot >= 0) reg.slots[slot].active.store (0);
+}
+
 void AlAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     ignoreUnused (samplesPerBlock);
     currentSampleRate.store (sampleRate);
     engine.prepare (sampleRate);
     isPrepared = true;
-    if (slot >= 0) reg.slots[slot].sampleRate.store (sampleRate);
+    if (slot >= 0) { reg.slots[slot].sampleRate.store (sampleRate); reg.slots[slot].active.store (1); }
     lastRenderSampleTime = -1.0;
     lastRenderN = 0;
 }

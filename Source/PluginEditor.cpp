@@ -111,8 +111,10 @@ namespace alui
     static String flagsText (int flags, bool retEnd)
     {
         String t;
-        if (flags & aln::flagTwoPaths)
-            t << u ("\nO teste chegou por dois caminhos com tempos diferentes; valeu o que chega primeiro (o seco). O outro costuma ser um Sample Delay de efeito (Haas) no canal, que fica como está. Se não for, veja se algum aux paralelo/efeito está sem o par de Retorno.");
+        if ((flags & aln::flagTwoPaths) && (flags & aln::flagHaas))
+            t << u ("\nHaas no canal (um lado atrasado): valeu o lado que chega primeiro. O atraso do Haas fica como está.");
+        else if (flags & aln::flagTwoPaths)
+            t << u ("\nAtenção: o teste chegou por dois caminhos com tempos diferentes no mesmo lado. Quase sempre é um envio para um aux paralelo sem o par \"Retorno: início/fim\". Valeu o caminho mais forte; coloque o par no aux para ter certeza.");
         if (flags & aln::flagFiltered)
             t << u ("\nCaminho só de graves (passa-baixa forte): medido pela resposta do caminho.");
         if (flags & aln::flagInverted)
@@ -306,7 +308,7 @@ void DelayPanel::refresh()
 }
 
 //==============================================================================
-InicioPanel::InicioPanel (AlAudioProcessor& p) : proc (p)
+InicioPanel::InicioPanel (AlAudioProcessor& p, bool enviosMode) : proc (p), envios (enviosMode)
 {
     alui::style (nameLabel, 13.0f, alui::dimText);
     nameLabel.setText (alui::u ("Nome (vazio = nome da trilha; tem que ser igual ao do \"Retorno: fim\")"), dontSendNotification);
@@ -323,10 +325,14 @@ InicioPanel::InicioPanel (AlAudioProcessor& p) : proc (p)
 
     alui::style (hintLabel, 13.0f, alui::dimText);
     hintLabel.setJustificationType (Justification::topLeft);
-    hintLabel.setText (alui::u ("Use no 1º insert do aux de efeito ou do bus paralelo.\n"
-                                "Ele não muda o som: só mede, na hora da medição, o que chega pelos envios.\n"
-                                "O atraso do retorno fica no \"Retorno: fim\" (último insert do mesmo aux)."),
-                       dontSendNotification);
+    hintLabel.setText (envios
+        ? alui::u ("Use numa trilha que só alimenta auxes pelos envios (ex.: BAIXO-IN, que manda para BAIXO-LO, BAIXO-HI e BAIXO-STR).\n"
+                   "Não muda o som e não é medida. Na medição, manda pelos envios um chiado inaudível (-96 dB) para o Logic "
+                   "continuar processando esses auxes mesmo com a entrada em silêncio. Os auxes levam o plugin como \"Canal\".")
+        : alui::u ("Use no 1º insert do aux de efeito ou do bus paralelo.\n"
+                   "Ele não muda o som: só mede, na hora da medição, o que chega pelos envios.\n"
+                   "O atraso do retorno fica no \"Retorno: fim\" (último insert do mesmo aux)."),
+        dontSendNotification);
     addAndMakeVisible (hintLabel);
     refresh();
 }
@@ -347,6 +353,14 @@ void InicioPanel::resized()
 void InicioPanel::refresh()
 {
     nameEditor.setTextToShowWhenEmpty (proc.getTrackName(), alui::dimText);
+    if (envios)
+    {
+        const auto ref = alui::findLive (aln::roleReferencia, {}, proc.getSlot());
+        pairLabel.setText (ref.isNotEmpty() ? alui::u ("Mantendo os auxes rodando na medição (Referência: ") + ref + ")"
+                                            : alui::u ("Sem Referência ativa no projeto"), dontSendNotification);
+        pairLabel.setColour (Label::textColourId, ref.isNotEmpty() ? alui::good : alui::warn);
+        return;
+    }
     const auto partner = alui::findLive (aln::roleRetFim, proc.getDisplayName(), proc.getSlot());
     if (partner.isNotEmpty())
     {
@@ -544,7 +558,7 @@ void ReferenciaPanel::refresh()
     // Quem está no projeto agora.
     struct Live { int slot; uint32_t serial; int role; String name; int delay; bool live; };
     std::vector<Live> lives;
-    int nCanal = 0, nIni = 0, nFim = 0, nRef = 0, notLive = 0;
+    int nCanal = 0, nIni = 0, nFim = 0, nRef = 0, nEnv = 0, notLive = 0;
     for (int i = 0; i < aln::kMaxSlots; ++i)
     {
         auto& s = reg.slots[i];
@@ -552,6 +566,7 @@ void ReferenciaPanel::refresh()
         const bool live = aln::isSlotLive (s, now);
         const int role = s.role.load();
         if (role == aln::roleReferencia) { if (live) ++nRef; continue; }
+        if (role == aln::roleEnvios) { if (live) ++nEnv; continue; }
         lives.push_back ({ i, s.serial.load(), role, String::fromUTF8 (s.getName().c_str()), s.delay.load(), live });
         if (! live) { ++notLive; continue; }
         if (role == aln::roleCanal) ++nCanal;
@@ -562,6 +577,7 @@ void ReferenciaPanel::refresh()
     String counts;
     counts << nCanal << (nCanal == 1 ? " canal" : " canais") << "  |  " << nFim << " retorno" << (nFim == 1 ? "" : "s")
            << alui::u (" (fim) e ") << nIni << alui::u (" (início)");
+    if (nEnv > 0) counts << alui::u ("  |  ") << nEnv << alui::u (nEnv == 1 ? " envios" : " envios");
     if (notLive > 0) counts << alui::u ("  |  ") << notLive << alui::u (" sem áudio agora");
     if (nRef > 1) counts << alui::u ("  |  ATENÇÃO: ") << nRef << alui::u (" Referências ativas");
     countsLabel.setText (counts, dontSendNotification);
@@ -669,9 +685,11 @@ void ReferenciaPanel::refresh()
                 if (rr.status == aln::stOk || rr.status == aln::stOkManual || rr.status == aln::stTooLong || rr.status == aln::stRetLate)
                     it.path = String (rr.path);
                 const bool good = rr.status == aln::stOk || rr.status == aln::stRetInfo;
-                const bool warnS = rr.status == aln::stOkManual || rr.status == aln::stRetLate || (rr.flags & (aln::flagTwoPaths | aln::flagSpread | aln::flagFxFailed));
+                const bool twoWarn = (rr.flags & aln::flagTwoPaths) && ! (rr.flags & aln::flagHaas);
+                const bool warnS = rr.status == aln::stOkManual || rr.status == aln::stRetLate || twoWarn || (rr.flags & (aln::flagSpread | aln::flagFxFailed));
                 it.colour = good && ! warnS ? alui::good : (warnS || rr.status == aln::stTooLong ? alui::warn : alui::bad);
-                if (rr.flags & aln::flagTwoPaths) it.status << alui::u (" | dois caminhos: valeu o primeiro");
+                if ((rr.flags & aln::flagTwoPaths) && (rr.flags & aln::flagHaas)) it.status << alui::u (" | Haas: valeu o lado que chega primeiro");
+                else if (rr.flags & aln::flagTwoPaths) it.status << alui::u (" | DOIS CAMINHOS: falta o par de Retorno num aux paralelo?");
                 if (rr.flags & aln::flagFiltered) it.status << alui::u (" | só graves");
                 if (rr.flags & aln::flagSpread)   it.status << alui::u (" | secos diferentes (") << rr.spreadMin << ".." << rr.spreadMax << ")";
                 if (rr.flags & aln::flagFxMeasured) it.status << alui::u (" | efeito medido: ") << rr.fxUsed;
@@ -704,6 +722,7 @@ AlEditor::AlEditor (AlAudioProcessor& p) : AudioProcessorEditor (&p), proc (p)
     roleBox.addItem (alui::u ("Retorno: início (1º insert do aux)"), 2);
     roleBox.addItem (alui::u ("Retorno: fim (último insert do aux)"), 3);
     roleBox.addItem (alui::u ("Referência (aux onde tudo se soma)"), 4);
+    roleBox.addItem (alui::u ("Envios (trilha que só alimenta auxes)"), 5);
     roleBox.setColour (ComboBox::backgroundColourId, alui::panel);
     roleBox.setColour (ComboBox::textColourId, alui::text);
     roleBox.setColour (ComboBox::outlineColourId, alui::line);
@@ -751,9 +770,9 @@ void AlEditor::buildPanel()
         setResizable (false, false);
         setSize (560, role == aln::roleRetFim ? 610 : 470);
     }
-    else if (role == aln::roleRetInicio)
+    else if (role == aln::roleRetInicio || role == aln::roleEnvios)
     {
-        inicioPanel = std::make_unique<InicioPanel> (proc);
+        inicioPanel = std::make_unique<InicioPanel> (proc, role == aln::roleEnvios);
         addAndMakeVisible (*inicioPanel);
         setResizable (false, false);
         setSize (560, 300);
