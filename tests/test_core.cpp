@@ -28,7 +28,9 @@ struct DelayLine
 
 struct Insert
 {
-    enum Kind { Eng, Lat, Reverb, Echo } kind;
+    enum Kind { Eng, Lat, Reverb, Echo, Lpf, Haas } kind;
+    // passa-baixa (2 biquads por canal)
+    double bq[2][2][5] {}; double st[2][2][2] {};
     int role = 0;
     int lat = 0;
     bool fxMeasure = false;
@@ -124,6 +126,29 @@ struct Sim
         at (node).ins.push_back (std::move (in));
     }
 
+    // Passa-baixa Butterworth de 4a ordem (como o F6 do BAIXO-LO, 278 Hz, 24 dB/oit).
+    void lpf (const std::string& node, double fc)
+    {
+        Insert in; in.kind = Insert::Lpf;
+        const double Qs[2] = { 0.5411961, 1.3065630 };
+        for (int s = 0; s < 2; ++s)
+        {
+            const double w0 = 2.0 * 3.14159265358979 * fc / sr, cw = std::cos (w0), al = std::sin (w0) / (2.0 * Qs[s]);
+            const double a0 = 1.0 + al;
+            const double b0 = (1.0 - cw) / 2.0 / a0, b1 = (1.0 - cw) / a0, b2 = b0, a1 = -2.0 * cw / a0, a2 = (1.0 - al) / a0;
+            for (int ch = 0; ch < 2; ++ch) { in.bq[ch][s][0] = b0; in.bq[ch][s][1] = b1; in.bq[ch][s][2] = b2; in.bq[ch][s][3] = a1; in.bq[ch][s][4] = a2; }
+        }
+        at (node).ins.push_back (std::move (in));
+    }
+
+    // Sample Delay de efeito (Haas): atrasa só o lado direito.
+    void haas (const std::string& node, int samples)
+    {
+        Insert in; in.kind = Insert::Haas; in.lat = samples;
+        in.dl.emplace_back (samples);
+        at (node).ins.push_back (std::move (in));
+    }
+
     void route (const std::string& from, const std::string& to) { at (from).out = idx.at (to); }
     void send (const std::string& from, const std::string& to, float dB) { at (from).sends.push_back ({ idx.at (to), db (dB) }); }
 
@@ -180,6 +205,25 @@ struct Sim
                     case Insert::Echo:
                         for (int ch = 0; ch < 2; ++ch)
                             for (int i = 0; i < n; ++i) io[ch][i] = in.dl[(size_t) ch].tick (io[ch][i]);
+                        break;
+                    case Insert::Lpf:
+                        for (int ch = 0; ch < 2; ++ch)
+                            for (int i = 0; i < n; ++i)
+                            {
+                                double x = io[ch][i];
+                                for (int s = 0; s < 2; ++s)
+                                {
+                                    const double* b = in.bq[ch][s]; double* z = in.st[ch][s];
+                                    const double yv = b[0] * x + z[0];
+                                    z[0] = b[1] * x - b[3] * yv + z[1];
+                                    z[1] = b[2] * x - b[4] * yv;
+                                    x = yv;
+                                }
+                                io[ch][i] = (float) x;
+                            }
+                        break;
+                    case Insert::Haas:
+                        for (int i = 0; i < n; ++i) io[1][i] = in.dl[0].tick (io[1][i]);
                         break;
                     case Insert::Reverb:
                     {
@@ -552,6 +596,66 @@ int main()
                "baixo com chiado: atrasos LO " << sim.delayOf ("BAIXO-LO", roleCanal) << " HI " << sim.delayOf ("BAIXO-HI", roleCanal) << " IN " << sim.delayOf ("BAIXO-IN", roleCanal));
         CHECK (sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("EF-BAT", roleRetFim) == 193, "baixo com chiado: os outros");
         std::cout << "-- baixo com chiado: referência " << sum.reference << " (" << sum.referenceName << "), BAIXO-IN: " << (in ? statusText (in->res.status) : "?") << std::endl;
+        sim.releaseAll();
+    }
+
+    // 3i) BAIXO-LO com passa-baixa forte (só graves): a correlação direta fica fraca,
+    //     o plano B (resposta do caminho) mede. O pico da resposta inclui o atraso de
+    //     grupo do filtro (alguns ms em grave), então aceita uma folga.
+    {
+        Sim sim; buildTemplate (sim);
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        {   // passa-baixa logo depois da Compensação do BAIXO-LO
+            sim.lpf ("BAIXO-LO", 278.0);
+            auto& ins = sim.at ("BAIXO-LO").ins;
+            std::rotate (ins.begin() + 1, ins.end() - 1, ins.end());
+        }
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 2476);
+        const auto* lo = rowOf (rows, "BAIXO-LO", roleCanal);
+        std::cout << "-- passa-baixa: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1)
+                  << ((lo && (lo->res.flags & flagFiltered)) ? " (plano B)" : "") << ", referência " << sum.reference << std::endl;
+        CHECK (lo && lo->res.status == stOk && lo->res.path >= 2476 && lo->res.path <= 2476 + 150,
+               "passa-baixa: BAIXO-LO deveria medir perto de 2476, veio " << (lo ? lo->res.path : -1));
+        CHECK (sum.notMeasured == 0 && ! sum.usedHold, "passa-baixa: não medidos " << sum.notMeasured);
+        CHECK (sim.delayOf ("TOM-1", roleCanal) == sum.reference - 108, "passa-baixa: TOM-1 " << sim.delayOf ("TOM-1", roleCanal));
+        sim.releaseAll();
+    }
+
+    // 3k) Filtragem ainda mais forte (passa-baixa de 8a ordem em 120 Hz): só o plano B mede.
+    {
+        Sim sim; buildTemplate (sim);
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        {
+            sim.lpf ("BAIXO-LO", 120.0); sim.lpf ("BAIXO-LO", 120.0);
+            auto& ins = sim.at ("BAIXO-LO").ins;
+            std::rotate (ins.begin() + 1, ins.end() - 2, ins.end());
+        }
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 2476);
+        const auto* lo = rowOf (rows, "BAIXO-LO", roleCanal);
+        std::cout << "-- passa-baixa forte: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1)
+                  << ((lo && (lo->res.flags & flagFiltered)) ? " (plano B)" : "") << std::endl;
+        CHECK (lo && lo->res.status == stOk && lo->res.path >= 2476 && lo->res.path <= 2476 + 600,
+               "passa-baixa forte: BAIXO-LO veio " << (lo ? lo->res.path : -1));
+        sim.releaseAll();
+    }
+
+    // 3j) Haas no canal (Sample Delay de efeito atrasando um lado): vale o caminho que
+    //     chega primeiro; o atraso do Haas fica como está.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777);
+        sim.haas ("GUITARRA", 1262);
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum);
+        const auto* g = rowOf (rows, "GUITARRA", roleCanal);
+        std::cout << "-- Haas: GUITARRA caminho " << (g ? g->res.path : -1) << " segundo " << (g ? g->res.secondLag : -1) << std::endl;
+        CHECK (g && g->res.status == stOk && g->res.path == 44 && (g->res.flags & flagTwoPaths) != 0,
+               "Haas: GUITARRA deveria medir o seco (44), veio " << (g ? g->res.path : -1));
+        CHECK (sum.reference == 2476 && sim.delayOf ("GUITARRA", roleCanal) == 2476 - 44, "Haas: atraso GUITARRA " << sim.delayOf ("GUITARRA", roleCanal));
         sim.releaseAll();
     }
 

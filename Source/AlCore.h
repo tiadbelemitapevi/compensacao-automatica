@@ -66,7 +66,8 @@ enum Flags : int
     flagInverted   = 2,    // chega com a polaridade invertida
     flagSpread     = 4,    // canais que alimentam o retorno têm caminhos secos diferentes
     flagFxMeasured = 8,    // latência do efeito medida (retorno paralelo)
-    flagFxFailed   = 16    // pediu para medir o efeito, mas não deu: usou o valor manual
+    flagFxFailed   = 16,   // pediu para medir o efeito, mas não deu: usou o valor manual
+    flagFiltered   = 32    // caminho muito filtrado (só graves etc.): medido pela resposta do caminho
 };
 
 inline int64_t nsFromSeconds (double s) { return (int64_t) std::llround (s * 1.0e9); }
@@ -516,6 +517,7 @@ struct Hit
     bool  twoPaths = false;
     int   secondLag = 0;
     float secondRel = 0.0f;
+    bool  filtered = false;      // achado pelo plano B (caminho muito filtrado)
     bool  interrupted = false;   // o detector ficou sem processar no meio
 };
 
@@ -596,8 +598,80 @@ public:
             if (second >= 0 && secondAbs >= 0.4f * bestAbs && secondAbs / median >= 10.0f)
             {
                 h.twoPaths = true;
-                h.secondLag = second - pre;
-                h.secondRel = secondAbs / bestAbs;
+                if (second < best)
+                {
+                    // Dois caminhos: vale o que chega primeiro (o seco). O outro costuma ser
+                    // um atraso de efeito (Haas) ou um aux sem par, e fica como está.
+                    h.secondLag = best - pre;
+                    h.secondRel = bestAbs / secondAbs;
+                    h.lag = second - pre;
+                    h.ncc = ncc[(size_t) second];
+                    h.amp = (float) (y[(size_t) second].real() / es);
+                }
+                else
+                {
+                    h.secondLag = second - pre;
+                    h.secondRel = secondAbs / bestAbs;
+                }
+            }
+            return h;
+        }
+
+        // Plano B: caminho muito filtrado (ex.: canal de baixo com passa-baixa forte). A
+        // correlação direta fica fraca porque sobra pouca banda; aqui o ruído conhecido é
+        // "desfeito" (deconvolução) e o que sobra é a resposta do caminho. Se a energia
+        // estiver concentrada num lugar só, o atraso é o pico dessa resposta.
+        {
+            double meanX2 = 0.0;
+            for (int i = 0; i < N; ++i) meanX2 += std::norm (S[(size_t) i]);
+            meanX2 /= (double) N;
+            const double eps = 0.1 * meanX2;
+
+            // Só o trecho até onde começa o ruído do próximo da fila (2 x M depois do
+            // previsto): o resto da janela tem o ruído dos outros canais, que aqui viraria
+            // sujeira espalhada.
+            const int keep = std::min (W, pre + 2 * M);
+            std::vector<std::complex<double>> g ((size_t) N, 0.0);
+            for (int t = 0; t < keep; ++t)
+            {
+                const int64_t idx = base - pre + t;
+                g[(size_t) t] = (idx >= 0 && idx < cap.written) ? (double) cap.data[(size_t) idx] : 0.0;
+            }
+            fft.transform (g, false);
+            for (int i = 0; i < N; ++i)
+                g[(size_t) i] *= S[(size_t) i] / (std::norm (S[(size_t) i]) + eps);
+            fft.transform (g, true);
+
+            int b2 = 0;
+            double p2 = 0.0, total = 0.0;
+            std::vector<float> a2 ((size_t) numLags);
+            for (int k = 0; k < numLags; ++k)
+            {
+                const double v = g[(size_t) k].real();
+                a2[(size_t) k] = (float) std::abs (v);
+                total += v * v;
+                if (std::abs (v) > p2) { p2 = std::abs (v); b2 = k; }
+            }
+
+            double local = 0.0;
+            for (int k = std::max (0, b2 - 256); k <= std::min (numLags - 1, b2 + 256); ++k)
+                local += g[(size_t) k].real() * g[(size_t) k].real();
+
+            auto mid2 = a2.begin() + numLags / 2;
+            std::nth_element (a2.begin(), mid2, a2.end());
+            const double med2 = std::max ((double) *mid2, 1.0e-12);
+            const double frac = total > 0.0 ? local / total : 0.0;
+            const double ratio2 = p2 / med2;
+
+            if (ratio2 >= 20.0 && frac >= 0.5)
+            {
+                const double sgn = g[(size_t) b2].real() >= 0.0 ? 1.0 : -1.0;
+                h.ok = true;
+                h.filtered = true;
+                h.lag = b2 - pre;
+                h.ratio = (float) ratio2;
+                h.ncc = (float) (sgn * frac);
+                h.amp = (float) (sgn * std::sqrt (local));
             }
         }
 
@@ -904,6 +978,7 @@ inline MeasResult analyze (const MeasInput& in)
         r.path = h.lag;
         r.levelDb = toDb (std::abs (h.amp));
         if (h.twoPaths) { r.flags |= flagTwoPaths; r.secondLag = h.secondLag; }
+        if (h.filtered) r.flags |= flagFiltered;
         if (h.ncc < 0) r.flags |= flagInverted;
 
         const int total = p.autoOn ? h.lag : h.lag + p.delay;

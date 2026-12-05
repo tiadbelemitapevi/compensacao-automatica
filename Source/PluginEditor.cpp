@@ -112,7 +112,9 @@ namespace alui
     {
         String t;
         if (flags & aln::flagTwoPaths)
-            t << u ("\nAtenção: o teste chegou por dois caminhos com tempos diferentes. Algum aux paralelo/efeito está sem o par de Retorno?");
+            t << u ("\nO teste chegou por dois caminhos com tempos diferentes; valeu o que chega primeiro (o seco). O outro costuma ser um Sample Delay de efeito (Haas) no canal, que fica como está. Se não for, veja se algum aux paralelo/efeito está sem o par de Retorno.");
+        if (flags & aln::flagFiltered)
+            t << u ("\nCaminho só de graves (passa-baixa forte): medido pela resposta do caminho.");
         if (flags & aln::flagInverted)
             t << u ("\nObs.: chega na Referência com a polaridade invertida.");
         if (retEnd && (flags & aln::flagSpread))
@@ -669,7 +671,8 @@ void ReferenciaPanel::refresh()
                 const bool good = rr.status == aln::stOk || rr.status == aln::stRetInfo;
                 const bool warnS = rr.status == aln::stOkManual || rr.status == aln::stRetLate || (rr.flags & (aln::flagTwoPaths | aln::flagSpread | aln::flagFxFailed));
                 it.colour = good && ! warnS ? alui::good : (warnS || rr.status == aln::stTooLong ? alui::warn : alui::bad);
-                if (rr.flags & aln::flagTwoPaths) it.status << alui::u (" | dois caminhos!");
+                if (rr.flags & aln::flagTwoPaths) it.status << alui::u (" | dois caminhos: valeu o primeiro");
+                if (rr.flags & aln::flagFiltered) it.status << alui::u (" | só graves");
                 if (rr.flags & aln::flagSpread)   it.status << alui::u (" | secos diferentes (") << rr.spreadMin << ".." << rr.spreadMax << ")";
                 if (rr.flags & aln::flagFxMeasured) it.status << alui::u (" | efeito medido: ") << rr.fxUsed;
                 if ((rr.status == aln::stOk || rr.status == aln::stOkManual) && row.role != aln::roleRetInicio && rr.levelDb > -150.0f)
