@@ -311,7 +311,8 @@ void DelayPanel::refresh()
 InicioPanel::InicioPanel (AlAudioProcessor& p, bool enviosMode) : proc (p), envios (enviosMode)
 {
     alui::style (nameLabel, 13.0f, alui::dimText);
-    nameLabel.setText (alui::u ("Nome (vazio = nome da trilha; tem que ser igual ao do \"Retorno: fim\")"), dontSendNotification);
+    nameLabel.setText (envios ? alui::u ("Nome (vazio = nome da trilha no Logic)")
+                              : alui::u ("Nome (vazio = nome da trilha; tem que ser igual ao do \"Retorno: fim\")"), dontSendNotification);
     addAndMakeVisible (nameLabel);
 
     alui::styleEditor (nameEditor);

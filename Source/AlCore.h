@@ -254,7 +254,10 @@ struct BassShelf
     float g1 = 0.0f;     // ganho da prateleira menos 1
     void setup (double sr)
     {
-        const double fc = 250.0, gainDb = 18.0;
+        // Testado no Logic com +18 dB: não abriu o expansor do BAIXO-LO e fez o overdrive do
+        // BAIXO-HI distorcer a ponto de não medir. Fica desligada (ruído branco), mas a
+        // estrutura (e o filtro inverso na análise) continua, para testes futuros.
+        const double fc = 250.0, gainDb = 0.0;
         a = (float) (1.0 - std::exp (-2.0 * 3.14159265358979 * fc / (sr > 0 ? sr : 48000.0)));
         g1 = (float) (std::pow (10.0, gainDb / 20.0) - 1.0);
     }
@@ -1169,8 +1172,15 @@ inline MeasResult analyze (const MeasInput& in)
         for (size_t i = 0; i < in.parts.size(); ++i)
         {
             if (in.parts[i].role != roleCanal || ! pathHit[i].ok) continue;
-            const Hit s = hitOf ((int) i, ini);
+            Hit s = hitOf ((int) i, ini);
             if (! s.ok) continue;
+            // Canal com Haas: o envio também chega pelos dois lados; vale o mesmo lado que
+            // valeu no seco (o que chega primeiro), senão a conta mistura os dois.
+            if (s.twoPaths && (out.res[i].flags & flagHaas) && s.secondLag < s.lag)
+            {
+                s.lag = s.secondLag;
+                s.amp = s.secondAmp;
+            }
             const int raw = (pathHit[i].lag - s.lag) - q.lag - fx;
             const double w = std::abs ((double) s.amp) + 1.0e-9;
             raws.push_back ({ raw, w });

@@ -680,10 +680,10 @@ int main()
     }
 
     // 3l) Gate depois de um passa-baixa forte (BAIXO-LO do template: F6 em 278 Hz e o
-    //     expansor do bx_console). O ruído branco não abriria o gate; com a prateleira de
-    //     graves do ruído de teste ele abre e o canal é medido.
+    //     expansor do bx_console): o ruído de teste não abre o gate e o canal fica sem
+    //     medir. O alvo guardado mantém todo mundo alinhado com ele.
     {
-        Sim sim; buildTemplate (sim); sim.silentInputs = true;   // baixo em silêncio (com o baixo tocando o gate já abre)
+        Sim sim; buildTemplate (sim); sim.silentInputs = true;   // baixo em silêncio
         sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
         {
             sim.eng ("BAIXO-IN", roleEnvios);
@@ -695,12 +695,29 @@ int main()
         std::string err; MeasResult sum;
         auto rows = measure (sim, ctrl, err, sum, 2476);
         const auto* lo = rowOf (rows, "BAIXO-LO", roleCanal);
-        double open = 0, total = 0;
-        for (auto& in : sim.at ("BAIXO-LO").ins) if (in.kind == Insert::Gate) { open = in.gOpen; total = in.gTotal; }
-        std::cout << "-- gate: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << " caminho " << (lo ? lo->res.path : -1)
-                  << ", gate aberto " << (int) (100.0 * open / std::max (1.0, total)) << "% do tempo" << std::endl;
-        CHECK (lo && lo->res.status == stOk && lo->res.path >= 2476 && lo->res.path <= 2476 + 150,
-               "gate: BAIXO-LO deveria medir perto de 2476, veio " << (lo ? lo->res.path : -1));
+        std::cout << "-- gate: BAIXO-LO " << (lo ? statusText (lo->res.status) : "?") << ", referência " << sum.reference
+                  << (sum.usedHold ? " (alvo guardado)" : "") << std::endl;
+        CHECK (lo && lo->res.status == stNotDetected && sum.usedHold && sum.reference == 2476
+               && sim.delayOf ("TOM-1", roleCanal) == 2476 - 108 && sim.delayOf ("BAIXO-LO", roleCanal) == 0,
+               "gate: o alvo guardado deveria manter 2476, veio " << sum.reference);
+        sim.releaseAll();
+    }
+
+    // 3o) Canal com Haas que manda para um retorno: o envio também chega pelos dois lados;
+    //     a conta do retorno usa o mesmo lado do seco e o retorno continua em 0.
+    {
+        Sim sim; buildTemplate (sim); setManualDelays (sim, 777);
+        sim.haas ("CORAL", 1262);
+        { auto& ins = sim.at ("CORAL").ins; std::rotate (ins.begin() + 1, ins.end() - 1, ins.end()); }   // depois da Compensação
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum);
+        const auto* rv = rowOf (rows, "REV-VOZ", roleRetFim);
+        const auto* co = rowOf (rows, "CORAL", roleCanal);
+        std::cout << "-- Haas no envio: CORAL caminho " << (co ? co->res.path : -1) << ((co && (co->res.flags & flagHaas)) ? " (Haas)" : "")
+                  << ", REV-VOZ atraso " << sim.delayOf ("REV-VOZ", roleRetFim) << " secos " << (rv ? rv->res.spreadMin : 0) << ".." << (rv ? rv->res.spreadMax : 0) << std::endl;
+        CHECK (co && co->res.path == 144 && (co->res.flags & flagHaas) != 0, "Haas no envio: CORAL " << (co ? co->res.path : -1));
+        CHECK (rv && sim.delayOf ("REV-VOZ", roleRetFim) == 0 && rv->res.spreadMin > -100, "Haas no envio: REV-VOZ secos " << (rv ? rv->res.spreadMin : 0));
         sim.releaseAll();
     }
 
