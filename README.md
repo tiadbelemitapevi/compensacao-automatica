@@ -95,7 +95,16 @@ Vale também para **auxes que funcionam como canais**. Exemplo do template: o BA
 
 ### Passo 4 — Retornos de efeito e buses paralelos
 
-Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão paralela**:
+**Qual aux precisa do par?** A regra é:
+
+- **Paralelo** — o aux recebe uma **cópia** do som por um **envio**, e essa cópia volta a se somar com o original na Referência. **Precisa do par.** Exemplos: reverbs, delays, doubler, compressão paralela (COMP, BAT-COMP).
+- **Em série** — a **saída** do canal vai para o bus e todo o som passa por ele, sem outra cópia por fora. **Não precisa de nada.** Exemplos: CAIXA-BUS, BAT-BUS, BAT+BAIX, VOCAL-BUS, ORQUESTRA.
+- **Aux que recebe envio mas não volta para a Referência** (o MON, uma saída separada de gravação): não precisa do par, porque não tem som seco para alinhar com ele.
+- **Aux que é o único caminho do som** (BAIXO-LO, BAIXO-HI e BAIXO-STR, alimentados pelo BAIXO-IN, que não sai na Referência): não existe cópia por fora, então ele leva a função **Canal** (veja o passo 3).
+
+Se faltar o par num aux paralelo, o canal que manda para ele avisa em amarelo: **"DOIS CAMINHOS: falta o par de Retorno num aux paralelo?"**. Como o par mede está explicado em [Entendendo os auxes paralelos](#entendendo-os-auxes-paralelos-início-e-fim).
+
+Em cada aux paralelo:
 
 1. Plugin no **1º insert**, função **Retorno: início**.
 2. Plugin no **último insert**, função **Retorno: fim**.
@@ -105,7 +114,7 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 
 ### Passo 5 — Medir
 
-1. Confira que os canais estão sendo processados (ao vivo: com a monitoração **I** ligada, como no uso normal) e que estão com o **fader aberto e sem mute**. Qualquer nível serve, até −60 dB.
+1. Confira que os canais estão sendo processados (ao vivo: com a monitoração **I** ligada, como no uso normal, ou com a trilha armada para gravação **R** e o **transporte parado**) e que estão com o **fader aberto e sem mute**. Qualquer nível serve, até −60 dB.
 2. Abra a janela da **Referência** e clique em **Medir e ajustar tudo**.
 3. Leia o aviso e clique em **Cortar o som e medir agora**.
 4. Em alguns segundos (cerca de 0,35 s por canal) os atrasos são aplicados e o som volta. A lista mostra o resultado de cada canal.
@@ -123,6 +132,36 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 | **Retorno: início + fim** (Medir sozinho **desligado**) | REV-VOZ, SLAP-DELAY, PING-PONG, REV-LONG, PLATE-VOZ, EF-BANDA, PLATE-BANDA, EF-BAT, EF-B-PLATE, EF-BACK |
 | **Retorno: início + fim** (Medir sozinho **ligado**) | COMP, BAT-COMP |
 | **Nada** | WESLEY (saída separada) e os buses/grupos: CAIXA-BUS, BAT-BUS, BAIXO-BUS, VOCAL-BUS, VOCAIS, AMB-ORQ, HARMONICS, BAT+BAIX, M-FXS, ORQUESTRA, MON |
+
+## Entendendo os auxes paralelos (início e fim)
+
+Num aux paralelo o mesmo som chega na Referência por **dois caminhos**, e os dois precisam chegar **no mesmo instante**. Se um chegar antes do outro, a soma vira filtro pente (som oco, "de lata"). Exemplo do template, o **BAT-COMP**:
+
+- **Seco:** canal da bateria → BAT-BUS (e CAIXA-BUS, nas caixas), com os plugins dele → BAT+BAIX → LIVE.
+- **Molhado:** canal da bateria → **envio** → BAT-COMP (compressor) → BAT+BAIX → LIVE.
+
+**O que cada parte mede, na medição:**
+
+1. Cada canal solta o seu ruído de teste, um de cada vez.
+2. A **Referência** anota quando o ruído chegou pelo **seco**.
+3. O **Retorno: início** (1º insert do aux) anota quando o mesmo ruído chegou pelo **envio**, na entrada do aux.
+4. O **Retorno: fim** (último insert) solta o próprio ruído, e a Referência mede quanto tempo leva **da saída do aux até ela**.
+5. Com **Medir sozinho** ligado, o início solta um ruído e o fim mede quanto os **plugins do próprio aux** atrasam (o compressor).
+
+**A conta:**
+
+> **atraso do retorno = seco − envio − saída do aux − plugins do aux**
+
+Ou seja: quanto o seco ainda demora depois do ponto em que o envio sai, menos o que o molhado já gasta. Essa diferença vira atraso no **Retorno: fim**. Ele fica no último insert para atrasar só o molhado, depois do efeito, sem mexer no seco. Quando vários canais mandam para o mesmo aux, a conta é feita para cada um e vale o valor central. Se eles discordarem mais de 32 amostras, aparece o aviso **"secos diferentes"**.
+
+**Exemplo real (BAT-COMP no template):** o resultado foi **atraso 0, efeito medido: 64**. Isso é um ajuste, só que o certo é zero: o seco gasta 64 amostras a mais nos plugins do BAT-BUS, e o molhado gasta 64 no próprio BAT-COMP. Como 64 = 64, os dois chegam juntos no BAT+BAIX e não sobra nada para atrasar.
+
+**O que muda se você mexer:**
+
+- Plugin com latência no **seco** (no BAT-BUS, por exemplo): na próxima medição, o retorno recebe esse atraso.
+- Plugin com latência no **aux paralelo**, maior que a do seco: o molhado passa a chegar **depois** do seco. O plugin não consegue adiantar o molhado, então avisa **"o retorno já chega depois do seco: atraso 0"**. Aí é preciso tirar latência do paralelo ou pôr a mesma latência no seco.
+
+**Por que "Medir sozinho" muda entre compressor e reverb:** a latência de um compressor é atraso de verdade e precisa entrar na conta, por isso fica **ligado**. Num reverb, delay ou doubler, o pré-delay e o eco são o próprio efeito; se fossem medidos como latência, o plugin os anularia. Por isso fica **desligado**.
 
 ## As janelas
 
@@ -154,7 +193,7 @@ Para trilhas que só alimentam auxes (no template, o BAIXO-IN). A janela mostra 
 |---|---|
 | ![](docs/tela-retorno-fim.png) | ![](docs/tela-retorno-inicio.png) |
 
-- **Seco menos molhado:** quanto o som seco de quem manda para o retorno atrasa a mais que o caminho do retorno. É o atraso que o retorno recebe.
+- **Seco menos molhado:** o resultado da conta explicada em [Entendendo os auxes paralelos](#entendendo-os-auxes-paralelos-início-e-fim). É o atraso que o retorno recebe.
 - **Latência dos plugins do efeito** e **Medir sozinho:** veja o passo 4.
 - **Par encontrado / Falta o par:** confere se o início e o fim estão no mesmo aux.
 
@@ -172,7 +211,7 @@ Os dois plugins foram feitos para o mesmo template e não atrapalham um ao outro
 Com entradas ao vivo, a compensação do Logic não alinha os canais monitorados entre si do jeito que a mixagem ao vivo precisa. Por isso o alinhamento manual com Sample Delay era usado, e este plugin automatiza exatamente esse método.
 
 **Quando preciso medir de novo?**
-Sempre que trocar ou acrescentar um plugin com latência, mudar um ajuste que mexe na latência (por exemplo, *lookahead* ou modo de qualidade), mudar o roteamento de buses e grupos ou mudar a taxa de amostragem.
+Sempre que trocar ou acrescentar um plugin com latência, **ligar ou desligar** um plugin no insert, mudar um ajuste que mexe na latência (por exemplo, *lookahead* ou modo de qualidade), mudar o roteamento de buses e grupos ou mudar a taxa de amostragem.
 
 **Um canal ficou "não medido". E agora?**
 O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **fader em −∞** ou saída que não vai para a Referência. O atraso desse canal fica como estava, e o **alvo guardado** garante que ele continue alinhado com os outros. Se mexeu nos plugins desse canal, abra o fader, tire o mute e meça de novo.
@@ -181,7 +220,7 @@ O ruído de teste não chegou na Referência. Quase sempre é canal **mudo**, **
 O Logic não estava processando aquele canal. Numa entrada, ligue a monitoração (**I**). Num aux que funciona como canal (como os de baixo), precisa estar chegando algum sinal nele.
 
 **Um canal com gerador não mede.**
-Plugins que **trocam** o som do canal por outro (um Test Oscillator, um Trigger em 100% amostra) não deixam o ruído de teste passar. Ajuste esse canal à mão, ou meça com o plugin em bypass.
+Plugins que **trocam** o som do canal por outro (um Test Oscillator, um Trigger em 100% amostra) não deixam o ruído de teste passar. Deixe esse canal com o atraso que já tem (o alvo guardado mantém o alinhamento) ou ajuste à mão. Cuidado com medir com o plugin em bypass: no Logic, plugin desligado também deixa de atrasar, então a medição sai **sem** a latência dele, e o atraso do canal fica errado por essa latência.
 
 **"Haas: valeu o lado que chega primeiro". O que é?**
 O teste desse canal chegou na Referência duas vezes: um lado (L ou R) mais cedo e o outro mais tarde. É o **Haas** (um Sample Delay que atrasa um lado), e o plugin alinha pelo lado que chega primeiro. Está certo, é só informação. No template aparece em VIOLÃO, GUITARRA, CORAL, T e OVERS.
@@ -190,16 +229,34 @@ O teste desse canal chegou na Referência duas vezes: um lado (L ou R) mais cedo
 O teste chegou duas vezes nos **dois lados**, com tempos diferentes. Isso não é Haas: quase sempre é um envio para um aux paralelo (compressão, saturação) **sem** o par **Retorno: início/fim**. O plugin usa o caminho mais forte e avisa em amarelo. Coloque o par no aux e meça de novo.
 
 **Canal com gate ou expansor não mede.**
-O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate (por exemplo, só graves), o gate pode não abrir e o teste não passa. No template é o caso do **BAIXO-LO**: o expansor (botão GATE) do bx_console fecha. O mesmo vale para canais com **Trigger** (BUMBO e CAIXA-TOP). O alvo guardado mantém esses canais alinhados, com o atraso de antes. Se quiser medir um deles, meça com o instrumento tocando (na passagem de som) ou com o gate/Trigger em bypass só durante a medição.
+O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate (por exemplo, só graves), o gate pode não abrir e o teste não passa. No template é o caso do **BAIXO-LO** (o expansor, botão GATE, do bx_console fecha), do **BAIXO-HI** (Gate no fim da cadeia: às vezes abre, às vezes não) e dos canais com **Trigger** (BUMBO e CAIXA-TOP).
+
+**Deixe como está.** O alvo guardado mantém esses canais com o atraso certo que já têm. **Não** meça com o gate ou o Trigger em bypass, nem com o instrumento tocando:
+- No **BAIXO-LO**, com o gate aberto ele é medido, mas o filtro forte de graves faz o som chegar uns 3 ms depois da latência real. Ele mediu 2631 em vez de 2477 e subiu o alvo de todos os canais (veja a pergunta sobre o alvo guardado).
+- No **Trigger**, desligar o plugin tira a latência dele da medição, e o atraso do canal fica errado por essa latência.
+
+Se trocar plugins num desses canais, ajuste o atraso à mão (**Ajuste automático desligado**), somando as latências.
 
 **No template, por que tantos canais aparecem como "não medido"?**
 São os canais que ficam com o **fader em −∞** ou **mudos** quando não estão em uso (por exemplo AMARELO, AZUL, BRANCO, AVULSO, PC AUDIO, PC VIDEO, VMIX CALL, CHIMBAL, CAIXA-BOT, OBOÉ, CAMPANARE, FAGOTE, CAIXA-ARO, CREIO), mais os de gate/Trigger acima. É normal: eles ficam com o atraso de antes e o alvo guardado continua o mesmo, então quando o fader abrir eles já estão alinhados. Se mudar os plugins de um deles, abra o fader, tire o mute e meça de novo.
+
+**A medição dá um pouco diferente da soma das latências que o Logic mostra ao passar o mouse.**
+Exemplo: nas vozes com o Waves Tune desligado, a soma dá 420 e a medição dá 424–425. A soma é a latência que os plugins **declaram**. A medição é quando o som **chega de verdade**, e inclui o pequeno deslocamento que filtros e EQs causam na onda (passa-altas, de-esser, crossover de compressor multibanda). Não é um plugin errado: são pedacinhos de vários filtros. 5 amostras são 0,1 ms, uns 3,5 cm de distância de microfone, e não se ouve. Isso só pesa quando o mesmo som entra por dois canais em nível parecido (dois microfones no mesmo cantor, por exemplo).
+
+**Um canal deu bem mais que a soma das latências.**
+Algum plugin atrasa o som **sem declarar a latência ao Logic**. Por isso o Logic não mostra nada ao passar o mouse, e nem a compensação do próprio Logic corrigiria. No template é o **Waves Tune**: as vozes com ele ligado (VERMELHO, AMARELO, BACKs) medem 457, e com ele desligado (AZUL, BRANCO) medem 424–425. São ~33 amostras que ele não informa. A medição pega esse atraso, e é para isso que ela serve.
+
+**Desligar um plugin no insert muda o alinhamento?**
+Sim. No Logic, plugin desligado deixa de atrasar o som, e o canal passa a chegar antes do que foi medido. Ligar e desligar o Waves Tune durante o culto, por exemplo, muda aquela voz em 33 amostras. O melhor é deixar o plugin **sempre ligado** e, quando não quiser o efeito, neutralizar dentro do próprio plugin. Se mudar o que fica ligado ou desligado, meça de novo.
+
+**O alvo guardado subiu (por exemplo, para 2631) e todos os canais ganharam atraso.**
+Um canal com caminho maior que o alvo foi medido, e o alvo subiu para ele. No template isso aconteceu quando o BAIXO-LO foi medido com o gate aberto: o filtro de graves somou uns 3 ms. Para voltar: na janela da Referência, digite **2477** em **Alvo guardado**, deixe o gate do BAIXO-LO ligado e meça de novo.
 
 **Por que a lista não mostra todas as Compensações que o Logic tem carregadas?**
 O Logic às vezes cria instâncias do plugin fora das trilhas: depois de trocar ou remover um plugin (para poder desfazer) ou por conta própria ao abrir o projeto. Elas não têm nome de trilha e não processam áudio. Desde a 1.0.5 o plugin ignora essas instâncias; antes elas apareciam como "Canal 42", "Canal 43" e seguravam o alvo guardado.
 
 **Mede ao vivo ou na reprodução?**
-Os dois funcionam. O normal é medir **ao vivo**, com a monitoração ligada, que é como o template é usado.
+Os dois funcionam. O normal é medir **ao vivo**, que é como o template é usado: com a monitoração (**I**) ligada ou com a trilha armada para gravação (**R**). Com o **R**, meça com o **transporte parado**; tocando, a trilha armada pode deixar de ouvir a entrada e passar a tocar o que está gravado nela.
 
 **Aumenta a latência total?**
 Não além do necessário: tudo é alinhado ao caminho mais lento, igual ao alinhamento manual.
@@ -232,7 +289,7 @@ Todos exatos na amostra, com sincronia "exata, ao vivo". O pre-delay do reverb f
 
 ### No template da igreja (TEMPLATE-KENETH-V14, versão 1.0.4)
 
-Medição ao vivo com a monitoração ligada e as entradas em silêncio: os canais com Haas (VIOLÃO, GUITARRA, CORAL, T, OVERS) alinhados pelo lado que chega primeiro, BAIXO-HI e BAIXO-STR medidos com o BAIXO-IN em **Envios**, TECLADO-2 em 2357 e todos os retornos em 0 (EF-BANDA e EF-B-PLATE em 64). Os canais com fader em −∞, mudos ou com gate/Trigger ficaram com o atraso de antes, com o alvo guardado em 2477.
+Medição ao vivo com a monitoração ligada e as entradas em silêncio: os canais com Haas (VIOLÃO, GUITARRA, CORAL, T, OVERS) alinhados pelo lado que chega primeiro, BAIXO-HI e BAIXO-STR medidos com o BAIXO-IN em **Envios**, TECLADO-2 em 2357 e todos os retornos em 0 (EF-BANDA e EF-B-PLATE em 64). Os canais com fader em −∞, mudos ou com gate/Trigger ficaram com o atraso de antes, com o alvo guardado em 2477. As vozes mostraram o atraso que o Waves Tune não declara: 457 com ele ligado, 424–425 com ele desligado.
 
 ### Simulação e plugin completo
 
@@ -245,6 +302,8 @@ Medição ao vivo com a monitoração ligada e as entradas em silêncio: os cana
 - Canais mudos ou com fader em −∞ não são medidos.
 - Plugins que trocam o som por outro (por exemplo, um Trigger em 100% amostra) podem impedir a medição daquele canal; nesse caso ajuste à mão.
 - Gates e expansores depois de um filtro forte podem não abrir com o ruído de teste (veja as perguntas frequentes).
+- Canais com filtro muito forte (só graves, como o BAIXO-LO) medem o atraso do filtro junto com a latência, uns milissegundos a mais. Nesses, use o valor guardado em vez de medir com o gate aberto.
+- Desligar um plugin no insert muda a latência do canal. Depois de medir, mantenha ligados os plugins que estavam ligados.
 - Plugins que distorcem ou comprimem muito (overdrive, gate abrindo e fechando) deixam a medição daquele canal menos precisa: pode variar 1 a 2 ms de uma medição para outra.
 - A latência dos próprios reverbs e delays nos retornos não é medida (veja o passo 4).
 - Funciona dentro de um mesmo projeto do Logic aberto. O instalador não é assinado pela Apple, por isso o macOS pode pedir a liberação descrita na instalação.
