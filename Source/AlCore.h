@@ -117,6 +117,7 @@ struct Slot
     std::atomic<int64_t>  lastWallNs { 0 };
     std::atomic<double>   sampleRate { 0.0 };
     std::atomic<int>      active { 1 };   // 0 depois de releaseResources (ex.: plugin removido)
+    std::atomic<int>      named { 1 };    // 0: o Logic não deu nome de trilha (instância fora das trilhas)
     std::atomic<int>      blockSize { 0 };
 
     // Nome (escrito pelo dono, lido pelos outros). Trocas são raras.
@@ -202,6 +203,7 @@ struct Registry
                 s.resStatus.store (stNone);
                 s.lastWallNs.store (0);
                 s.active.store (1);
+                s.named.store (1);
                 s.setName ("");
                 s.serial.fetch_add (1);
                 s.claimed.store (1);
@@ -230,6 +232,13 @@ inline bool isSlotLive (const Slot& s, int64_t nowNs, int64_t windowNs = 500'000
 {
     const int64_t w = s.lastWallNs.load (std::memory_order_relaxed);
     return w != 0 && nowNs - w < windowNs && nowNs - w > -windowNs;
+}
+
+// Instância que o Logic cria por conta própria, fora das trilhas: sem nome de trilha e sem
+// processar áudio. Não entra na lista, na medição nem no alvo guardado.
+inline bool isPhantomSlot (const Slot& s, int64_t nowNs)
+{
+    return s.named.load (std::memory_order_relaxed) == 0 && ! isSlotLive (s, nowNs);
 }
 
 //==============================================================================
@@ -1263,6 +1272,7 @@ public:
             if (role == roleReferencia && isSlotLive (s, nowNs)) ++numRefs;
             if (role == roleReferencia && i != selfSlot) continue;
             if (role == roleEnvios) continue;                 // só mantém auxes rodando: não é medido
+            if (i != selfSlot && isPhantomSlot (s, nowNs)) continue;   // instância do Logic fora das trilhas
             if (s.active.load() == 0 && i != selfSlot) continue;   // plugin desativado (removido, guardado no desfazer)
 
             Participant p;

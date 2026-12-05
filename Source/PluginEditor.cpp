@@ -564,6 +564,7 @@ void ReferenciaPanel::refresh()
     {
         auto& s = reg.slots[i];
         if (s.claimed.load() != 1) continue;
+        if (i != proc.getSlot() && aln::isPhantomSlot (s, now)) continue;   // instância do Logic fora das trilhas
         const bool live = aln::isSlotLive (s, now);
         const int role = s.role.load();
         if (role == aln::roleReferencia) { if (live) ++nRef; continue; }

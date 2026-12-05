@@ -195,6 +195,9 @@ O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate 
 **No template, por que tantos canais aparecem como "não medido"?**
 São os canais que ficam com o **fader em −∞** ou **mudos** quando não estão em uso (por exemplo AMARELO, AZUL, BRANCO, AVULSO, PC AUDIO, PC VIDEO, VMIX CALL, CHIMBAL, CAIXA-BOT, OBOÉ, CAMPANARE, FAGOTE, CAIXA-ARO, CREIO), mais os de gate/Trigger acima. É normal: eles ficam com o atraso de antes e o alvo guardado continua o mesmo, então quando o fader abrir eles já estão alinhados. Se mudar os plugins de um deles, abra o fader, tire o mute e meça de novo.
 
+**Por que a lista não mostra todas as Compensações que o Logic tem carregadas?**
+O Logic às vezes cria instâncias do plugin fora das trilhas: depois de trocar ou remover um plugin (para poder desfazer) ou por conta própria ao abrir o projeto. Elas não têm nome de trilha e não processam áudio. Desde a 1.0.5 o plugin ignora essas instâncias; antes elas apareciam como "Canal 42", "Canal 43" e seguravam o alvo guardado.
+
 **Mede ao vivo ou na reprodução?**
 Os dois funcionam. O normal é medir **ao vivo**, com a monitoração ligada, que é como o template é usado.
 

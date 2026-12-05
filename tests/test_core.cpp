@@ -787,6 +787,41 @@ int main()
         sim.releaseAll();
     }
 
+    // 3p) Instância que o Logic cria fora das trilhas (sem nome de trilha, sem processar):
+    //     não entra na medição nem segura o alvo guardado.
+    {
+        Sim sim; buildTemplate (sim);
+        sim.at ("PC VIDEO").fader = 1.0f; sim.at ("MUDO").mute = false;
+        const int ph = registry().claim();
+        registry().slots[ph].named.store (0);
+        registry().slots[ph].role.store (roleCanal);
+        registry().slots[ph].delay.store (0);
+        registry().slots[ph].setName ("Canal 42");
+        Controller ctrl (registry());
+        std::string err; MeasResult sum;
+        auto rows = measure (sim, ctrl, err, sum, 3000);
+        bool listed = false;
+        for (auto& r : rows) if (r.slot == ph) listed = true;
+        std::cout << "-- instância fora das trilhas: referência " << sum.reference << (sum.usedHold ? " (alvo guardado)" : "")
+                  << (listed ? " | APARECEU NA LISTA" : " | fora da lista") << std::endl;
+        CHECK (! listed && sum.reference == 2476 && ! sum.usedHold && sum.notMeasured == 0,
+               "instância fora das trilhas: lista " << listed << " referência " << sum.reference << " não medidos " << sum.notMeasured);
+        registry().release (ph);
+
+        // Com nome (trilha de verdade que o Logic não processa) ela continua contando e segura o alvo.
+        const int real = registry().claim();
+        registry().slots[real].role.store (roleCanal);
+        registry().slots[real].delay.store (0);
+        registry().slots[real].setName ("CANAL PARADO");
+        Controller c2 (registry());
+        auto rows2 = measure (sim, c2, err, sum, 3000);
+        bool listed2 = false;
+        for (auto& r : rows2) if (r.slot == real) listed2 = true;
+        CHECK (listed2 && sum.usedHold && sum.reference == 3000, "trilha parada com nome: lista " << listed2 << " referência " << sum.reference);
+        registry().release (real);
+        sim.releaseAll();
+    }
+
     // 4) Canal com automático desligado entra na referência com o atraso dele.
     {
         Sim sim; buildTemplate (sim); setManualDelays (sim, 777);

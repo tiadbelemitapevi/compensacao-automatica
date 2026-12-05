@@ -7,6 +7,9 @@ Se o macOS disser que não pode abrir porque o desenvolvedor não foi identifica
 
 Como montar e usar, passo a passo: [página do projeto](https://github.com/tiadbelemitapevi/compensacao-automatica#readme).
 
+### Novidades da 1.0.5
+- Instâncias do plugin que o Logic cria por conta própria, fora das trilhas (apareciam na lista como "Canal 42", "Canal 43"...), agora são ignoradas: não aparecem na lista, não entram na medição e não seguram mais o alvo guardado.
+
 ### Novidades da 1.0.4
 - **Função Envios:** para trilhas que só alimentam auxes (no template, o BAIXO-IN). Mantém os auxes rodando na medição sem entrar na conta nem na lista. Substitui o truque do "Canal com ajuste desligado e atraso 0".
 - **Haas x aux paralelo sem par:** a Referência agora escuta L e R separados. Haas (um lado atrasado) alinha pelo lado que chega primeiro, em verde. Dois caminhos nos dois lados (aux paralelo sem o par de Retorno) usa o mais forte e avisa em amarelo.

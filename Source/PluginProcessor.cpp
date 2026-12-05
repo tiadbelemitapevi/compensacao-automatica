@@ -109,6 +109,11 @@ void AlAudioProcessor::publishToSlot()
     s.fxLatency.store ((int) std::lround (fxLatParam->load()));
     s.fxMeasure.store (fxMeasureParam->load() > 0.5f ? 1 : 0);
 
+    {
+        const SpinLock::ScopedLockType sl (nameLock);
+        s.named.store (customName.isNotEmpty() || trackName.isNotEmpty() ? 1 : 0);
+    }
+
     const auto name = getDisplayName();
     if (name != lastWrittenName)
     {
