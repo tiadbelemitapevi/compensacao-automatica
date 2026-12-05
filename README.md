@@ -33,7 +33,7 @@ O **Compensação Automática** faz tudo isso sozinho.
 
 ## Como funciona
 
-São quatro funções no mesmo plugin, escolhidas no topo da janela:
+São cinco funções no mesmo plugin, escolhidas no topo da janela:
 
 ```
 Canal
@@ -52,6 +52,7 @@ Aux de efeito ou bus paralelo
 - **Canal:** no **1º insert** de cada canal, no lugar do Sample Delay. No dia a dia ele é só o atraso. Na medição, é de onde sai o ruído de teste.
 - **Referência:** no **1º insert do aux onde tudo se soma** (no template da igreja, a **LIVE**). É lá que fica o botão **Medir e ajustar tudo**. Só uma por projeto.
 - **Retorno: início** e **Retorno: fim:** um par em cada aux de efeito ou bus paralelo, no **1º** e no **último** insert. O "início" mede o que chega pelos envios; o "fim" guarda o atraso do retorno.
+- **Envios:** numa trilha que só manda envios para auxes que funcionam como canais (no template, o BAIXO-IN). Não mexe no som e não entra na conta; só mantém esses auxes rodando na medição.
 - **Buses e grupos não precisam de nada:** a latência deles já entra na medição de cada canal que passa por eles.
 
 **Na medição:** a saída da Referência fica muda, o som ao vivo dos canais é cortado e cada canal solta, um de cada vez, um ruído de teste curto (0,17 s). A Referência descobre, por correlação, exatamente quando o teste de cada canal chegou. Com isso calcula o caminho de cada um, acha o mais lento e manda o atraso certo para cada canal. Depois o som volta sozinho.
@@ -90,7 +91,7 @@ Use **uma** Referência por projeto. Canais que não passam por ela (por exemplo
 2. A função **Canal** já é a padrão.
 3. **Sample Delay de efeito** (Haas, dobra de estéreo, atraso proposital) fica **antes** da Compensação, no 1º insert, com a Compensação logo depois. Assim a medição não confunde esse atraso com latência.
 
-Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes** como **Canal**. No BAIXO-IN vai mais uma Compensação, também como Canal, mas com **Ajuste automático desligado** e atraso **0**: ela não mexe no som e, na medição, manda pelos envios o chiado inaudível que mantém os três auxes rodando mesmo com o baixo em silêncio. Na lista, o próprio BAIXO-IN aparece como "não chegou", e isso é normal. A monitoração (**I**) do BAIXO-IN precisa estar ligada.
+Vale também para **auxes que funcionam como canais**. Exemplo do template: o BAIXO-IN só manda envios para três auxes (BAIXO-LO, BAIXO-HI, BAIXO-STR), cada um com seus plugins. Nesse caso o plugin vai **nos três auxes** como **Canal**. No BAIXO-IN vai mais uma Compensação, com a função **Envios**: ela não mexe no som, não entra na conta e, na medição, manda pelos envios o chiado inaudível que mantém os três auxes rodando mesmo com o baixo em silêncio. Ela não aparece na lista; a contagem da Referência mostra "1 envios". A monitoração (**I**) do BAIXO-IN precisa estar ligada.
 
 ### Passo 4 — Retornos de efeito e buses paralelos
 
@@ -118,7 +119,7 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 |---|---|
 | **Referência** | **LIVE** (1º insert) |
 | **Canal** | todos os canais de entrada que tinham Sample Delay no topo (bateria, caixas, guitarra, violão, teclados, vozes, BACKs, orquestra, PCs, AVULSO) e os auxes **BAIXO-LO**, **BAIXO-HI** e **BAIXO-STR** |
-| **Canal, com Ajuste automático desligado e atraso 0** | **BAIXO-IN** (só para manter os auxes de baixo rodando na medição) |
+| **Envios** | **BAIXO-IN** (só para manter os auxes de baixo rodando na medição) |
 | **Retorno: início + fim** (Medir sozinho **desligado**) | REV-VOZ, SLAP-DELAY, PING-PONG, REV-LONG, PLATE-VOZ, EF-BANDA, PLATE-BANDA, EF-BAT, EF-B-PLATE, EF-BACK |
 | **Retorno: início + fim** (Medir sozinho **ligado**) | COMP, BAT-COMP |
 | **Nada** | WESLEY (saída separada) e os buses/grupos: CAIXA-BUS, BAT-BUS, BAIXO-BUS, VOCAL-BUS, VOCAIS, AMB-ORQ, HARMONICS, BAT+BAIX, M-FXS, ORQUESTRA, MON |
@@ -131,7 +132,7 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 - **Medir e ajustar tudo:** pede confirmação antes de cortar o som.
 - **Desfazer a última medição:** volta todos os atrasos para como estavam antes.
 - **Resumo:** o alvo (o caminho mais lento, em amostras e ms), qual canal é, e a sincronia usada ("exata, ao vivo" ou "exata, relógio do Logic").
-- **Alvo guardado:** o alvo da última medição fica salvo. Se algum canal não puder ser medido (mudo, fader em −∞), o alvo **não diminui**: assim os canais não medidos, que ficam com o atraso de antes, continuam alinhados com os outros. Quando todos os canais são medidos, o alvo pode diminuir (menos latência). Dá para digitar o valor à mão; no template da igreja ele começa em 2477, o maior caminho (o mesmo valor que já estava nos Sample Delay dos PCs).
+- **Alvo guardado:** o alvo da última medição fica salvo. Se algum canal não puder ser medido (mudo, fader em −∞), o alvo **não diminui**: assim os canais não medidos, que ficam com o atraso de antes, continuam alinhados com os outros. Canal com **Ajuste automático desligado** que não pôde ser medido conta do mesmo jeito. Quando todos os canais são medidos, o alvo pode diminuir (menos latência). Dá para digitar o valor à mão; no template da igreja ele começa em 2477, o maior caminho (o mesmo valor que já estava nos Sample Delay dos PCs).
 - **Lista:** cada plugin do projeto, com o atraso atual, o caminho medido e a situação. Verde = ajustado; amarelo = ajustado com algum aviso; vermelho = não deu para medir.
 
 ### Canal
@@ -142,6 +143,10 @@ Em cada aux de efeito (reverb, delay, doubler) e em cada bus de **compressão pa
 - **Ajuste automático:** ligado (padrão), a medição define o atraso. Desligado, o canal mantém o atraso que você puser à mão, e a medição leva esse valor em conta.
 - **Atraso (amostras):** para ajustar à mão: digite o valor na caixa ou use os botões **−1 / +1** para o ajuste fino (uma amostra por clique). No retorno, a latência do efeito tem os mesmos botões.
 - **Última medição:** o caminho até a Referência e o caminho mais lento.
+
+### Envios
+
+Para trilhas que só alimentam auxes (no template, o BAIXO-IN). A janela mostra "Mantendo os auxes rodando na medição" e o nome da Referência. Não tem atraso nem ajuste.
 
 ### Retorno: fim e Retorno: início
 
@@ -178,11 +183,17 @@ O Logic não estava processando aquele canal. Numa entrada, ligue a monitoraçã
 **Um canal com gerador não mede.**
 Plugins que **trocam** o som do canal por outro (um Test Oscillator, um Trigger em 100% amostra) não deixam o ruído de teste passar. Ajuste esse canal à mão, ou meça com o plugin em bypass.
 
-**"Dois caminhos: valeu o primeiro". O que é?**
-O teste desse canal chegou na Referência duas vezes, com tempos diferentes. O plugin usa o que chega **primeiro** (o som seco). No template isso acontece nos canais com **Haas** (um Sample Delay que atrasa um lado), e está certo. Se o canal não tem Haas, veja se algum envio vai para um aux paralelo sem o par **Retorno: início/fim**.
+**"Haas: valeu o lado que chega primeiro". O que é?**
+O teste desse canal chegou na Referência duas vezes: um lado (L ou R) mais cedo e o outro mais tarde. É o **Haas** (um Sample Delay que atrasa um lado), e o plugin alinha pelo lado que chega primeiro. Está certo, é só informação. No template aparece em VIOLÃO, GUITARRA, CORAL, T e OVERS.
+
+**"DOIS CAMINHOS: falta o par de Retorno num aux paralelo?" O que é?**
+O teste chegou duas vezes nos **dois lados**, com tempos diferentes. Isso não é Haas: quase sempre é um envio para um aux paralelo (compressão, saturação) **sem** o par **Retorno: início/fim**. O plugin usa o caminho mais forte e avisa em amarelo. Coloque o par no aux e meça de novo.
 
 **Canal com gate ou expansor não mede.**
-O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate (por exemplo, só graves), o gate pode não abrir e o teste não passa. No template é o caso do **BAIXO-LO**: o expansor (botão GATE) do bx_console fecha. O alvo guardado mantém o canal alinhado. Se quiser medir esse canal, meça com o baixo tocando (na passagem de som) ou com o gate em bypass só durante a medição.
+O ruído de teste toca baixinho e, se o canal tem um filtro forte antes do gate (por exemplo, só graves), o gate pode não abrir e o teste não passa. No template é o caso do **BAIXO-LO**: o expansor (botão GATE) do bx_console fecha. O mesmo vale para canais com **Trigger** (BUMBO e CAIXA-TOP). O alvo guardado mantém esses canais alinhados, com o atraso de antes. Se quiser medir um deles, meça com o instrumento tocando (na passagem de som) ou com o gate/Trigger em bypass só durante a medição.
+
+**No template, por que tantos canais aparecem como "não medido"?**
+São os canais que ficam com o **fader em −∞** ou **mudos** quando não estão em uso (por exemplo AMARELO, AZUL, BRANCO, AVULSO, PC AUDIO, PC VIDEO, VMIX CALL, CHIMBAL, CAIXA-BOT, OBOÉ, CAMPANARE, FAGOTE, CAIXA-ARO, CREIO), mais os de gate/Trigger acima. É normal: eles ficam com o atraso de antes e o alvo guardado continua o mesmo, então quando o fader abrir eles já estão alinhados. Se mudar os plugins de um deles, abra o fader, tire o mute e meça de novo.
 
 **Mede ao vivo ou na reprodução?**
 Os dois funcionam. O normal é medir **ao vivo**, com a monitoração ligada, que é como o template é usado.
@@ -215,6 +226,10 @@ Projeto de teste com três canais de entrada, um bus no meio do caminho, um reto
 Todos exatos na amostra, com sincronia "exata, ao vivo". O pre-delay do reverb ficou intacto, como deve. O **Desfazer** voltou os atrasos anteriores, e os atrasos ficaram salvos no projeto (fechando e abrindo o Logic).
 
 ![Resultado no Logic](docs/logic-resultado.jpg)
+
+### No template da igreja (TEMPLATE-KENETH-V14, versão 1.0.4)
+
+Medição ao vivo com a monitoração ligada e as entradas em silêncio: os canais com Haas (VIOLÃO, GUITARRA, CORAL, T, OVERS) alinhados pelo lado que chega primeiro, BAIXO-HI e BAIXO-STR medidos com o BAIXO-IN em **Envios**, TECLADO-2 em 2357 e todos os retornos em 0 (EF-BANDA e EF-B-PLATE em 64). Os canais com fader em −∞, mudos ou com gate/Trigger ficaram com o atraso de antes, com o alvo guardado em 2477.
 
 ### Simulação e plugin completo
 
